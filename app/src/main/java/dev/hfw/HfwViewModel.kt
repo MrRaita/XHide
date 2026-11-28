@@ -234,6 +234,7 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             val customLabel = s.labelOf(e.pkg, e.userId)
             val want = rule?.iconRev ?: 0L
             val h = hookUsers[e.userId]?.get(e.pkg) ?: hook[e.pkg]
+            val isHidden = Caps.hide && s.effectiveHideMask(e.pkg, e.userId, e.isModule) != 0
             AppItem(
                 userId = e.userId, pkg = e.pkg, label = e.label, sizeMb = e.sizeMb,
                 installedAt = e.installedAt, updatedAt = e.updatedAt, version = e.version,
@@ -241,9 +242,10 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
                 customLabel = customLabel,
                 iconRev = if (Caps.icon) want else 0L,
                 iconStatus = if (want > 0 && h != null && h.overlayRev == want) h.overlayStatus else if (want > 0 && h != null && h.overlayStatus != Overlay.OK) h.overlayStatus else Overlay.NONE,
-                hidden = Caps.hide && s.effectiveHideMask(e.pkg, e.userId, e.isModule) != 0,
+                hidden = isHidden,
                 lookProtected = Pkg.isProtectedForLook(e.pkg),
-                modified = customLabel != null || (Caps.icon && want > 0) || (Caps.hide && s.hide[e.userId]?.containsKey(e.pkg) == true),
+                modified = customLabel != null || (Caps.icon && want > 0) || isHidden ||
+                    (Caps.hide && (s.hide[e.userId]?.containsKey(e.pkg) == true || s.hideScopes[e.userId]?.containsKey(e.pkg) == true)),
                 iconToken = (if (Caps.icon) want else 0L) * 31 + (h?.overlayRev ?: 0L) * 7 + (h?.overlayStatus ?: 0),
             )
         }
