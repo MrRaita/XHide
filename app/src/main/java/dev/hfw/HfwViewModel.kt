@@ -21,7 +21,6 @@ import dev.hfw.data.AppSort
 import dev.hfw.data.BulkAction
 import dev.hfw.data.Caps
 import dev.hfw.data.IconSize
-import dev.hfw.data.LanguageMode
 import dev.hfw.data.ModuleState
 import dev.hfw.data.ThemeMode
 import dev.hfw.data.supported
@@ -94,8 +93,8 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var navStyle: Int get() = _navStyle; set(v) { _navStyle = v; prefs.navStyle = v }
     private var _scale by mutableStateOf(prefs.uiScale)
     var uiScale: Float get() = _scale; set(v) { _scale = v; prefs.uiScale = v }
-    private var _lang by mutableStateOf(prefs.language)
-    var language: LanguageMode get() = _lang; set(v) { _lang = v; prefs.language = v }
+    private var _lang by mutableStateOf(prefs.languageTag)
+    var languageTag: String get() = _lang; set(v) { _lang = v; prefs.languageTag = v }
     private var _iconSize by mutableStateOf(prefs.iconSize)
     var iconSize: IconSize get() = _iconSize; set(v) { _iconSize = v; prefs.iconSize = v }
     private var _sort by mutableStateOf(prefs.sort)

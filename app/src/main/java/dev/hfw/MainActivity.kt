@@ -28,8 +28,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = resolveDarkTheme(vm.themeMode)
-            val startLanguage = remember { vm.language }
-            LaunchedEffect(vm.language) { if (vm.language != startLanguage) recreate() }
+            if (android.os.Build.VERSION.SDK_INT < 33) {
+                val startLanguage = remember { vm.languageTag }
+                LaunchedEffect(vm.languageTag) { if (vm.languageTag != startLanguage) recreate() }
+            }
             LaunchedEffect(Unit) { vm.requestSync() }
             DisposableEffect(dark) {
                 this@MainActivity.enableEdgeToEdge(

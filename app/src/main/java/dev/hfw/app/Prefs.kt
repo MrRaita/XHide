@@ -6,7 +6,6 @@ import dev.hfw.data.ActivityEntry
 import dev.hfw.data.ActivityKind
 import dev.hfw.data.AppSort
 import dev.hfw.data.IconSize
-import dev.hfw.data.LanguageMode
 import dev.hfw.data.ThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,9 +48,13 @@ class Prefs(ctx: Context) {
     var uiScale: Float
         get() = sp.getFloat("scale", 1.0f)
         set(v) = sp.edit().putFloat("scale", v).apply()
-    var language: LanguageMode
-        get() = enumOf("lang", LanguageMode.SYSTEM)
-        set(v) = sp.edit().putInt("lang", v.ordinal).apply()
+    var languageTag: String
+        get() = sp.getString("langTag", null) ?: when (sp.getInt("lang", 0)) {
+            1 -> "tr"
+            2 -> "en"
+            else -> ""
+        }
+        set(v) = sp.edit().putString("langTag", v).apply()
     var iconSize: IconSize
         get() = enumOf("iconSize", IconSize.PX_192)
         set(v) = sp.edit().putInt("iconSize", v.ordinal).apply()
@@ -95,13 +98,9 @@ class Prefs(ctx: Context) {
 
     /** Applies the chosen language to a context (used from attachBaseContext). */
     fun wrap(base: Context): Context {
-        // Android 13+: the system's per-app language setting (see locales_config.xml) is the only source of truth.
         if (android.os.Build.VERSION.SDK_INT >= 33) return base
-        val tag = when (language) {
-            LanguageMode.SYSTEM -> return base
-            LanguageMode.TURKISH -> "tr"
-            LanguageMode.ENGLISH -> "en"
-        }
+        val tag = languageTag
+        if (tag.isEmpty()) return base
         val cfg = Configuration(base.resources.configuration)
         cfg.setLocale(Locale.forLanguageTag(tag))
         return base.createConfigurationContext(cfg)

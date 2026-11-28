@@ -21,6 +21,8 @@ import dev.hfw.ui.components.SegmentCounter
 import dev.hfw.ui.components.segmentShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -88,7 +90,6 @@ import dev.hfw.BuildConfig
 import dev.hfw.data.Caps
 import dev.hfw.data.ModuleState
 import dev.hfw.data.IconSize
-import dev.hfw.data.LanguageMode
 import dev.hfw.data.ThemeMode
 import dev.hfw.ui.components.SectionTitle
 import kotlin.math.roundToInt
@@ -532,40 +533,27 @@ private fun SliderRow(
 }
 
 /**
- * Language: one tile. Android 13+ hands over to the system's per-app language screen (the app declares its languages in
- * `locales_config.xml`); Android 12 and below pick the language inside the app.
+ * Language: always picks inside the app. On Android 13+, supported locales are read from the generated
+ * `LocaleConfig` and applied via `LocaleManager`; on Android 12 and below, stored in `Prefs`.
  */
 @Composable
 private fun LanguageRow(vm: HfwViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var dialog by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val system = stringResource(R.string.lang_system)
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val current = if (android.os.Build.VERSION.SDK_INT >= 33) {
-        locale.getDisplayLanguage(locale).replaceFirstChar { c -> c.titlecase(locale) }
+    val selectedTag = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        val locales = context.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales
+        if (locales == null || locales.isEmpty) "" else locales[0].toLanguageTag()
     } else {
-        when (vm.language) {
-            LanguageMode.SYSTEM -> system
-            LanguageMode.TURKISH -> "T\u00fcrk\u00e7e"
-            LanguageMode.ENGLISH -> "English"
-        }
+        vm.languageTag
     }
-    RowCard(onClick = {
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            try {
-                context.startActivity(
-                    android.content.Intent(
-                        android.provider.Settings.ACTION_APP_LOCALE_SETTINGS,
-                        android.net.Uri.fromParts("package", context.packageName, null),
-                    ),
-                )
-            } catch (_: Throwable) {
-                dialog = true
-            }
-        } else {
-            dialog = true
-        }
-    }) {
+    fun displayNameFor(tag: String): String {
+        if (tag.isEmpty()) return system
+        val loc = java.util.Locale.forLanguageTag(tag)
+        return loc.getDisplayName(loc).replaceFirstChar { c -> c.titlecase(loc) }
+    }
+    val current = displayNameFor(selectedTag)
+    RowCard(onClick = { dialog = true }) {
         SettingItem(
             leadingContent = { RowIcon(Icons.Rounded.Language) },
             headlineContent = { Text(stringResource(R.string.set_language), fontWeight = FontWeight.Medium) },
@@ -576,24 +564,45 @@ private fun LanguageRow(vm: HfwViewModel) {
         )
     }
     if (dialog) {
-        val names = listOf(system, "T\u00fcrk\u00e7e", "English")
+        val options = remember(context) {
+            val tags = LinkedHashSet<String>()
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                val supported = try {
+                    android.app.LocaleConfig(context).supportedLocales
+                } catch (_: Throwable) {
+                    null
+                }
+                if (supported != null) {
+                    for (i in 0 until supported.size()) {
+                        supported[i]?.toLanguageTag()?.takeIf { it.isNotEmpty() }?.let(tags::add)
+                    }
+                }
+            }
+            if (tags.isEmpty()) tags.add("en")
+            listOf("") + tags.sortedBy { displayNameFor(it).lowercase() }
+        }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { dialog = false },
             title = { Text(stringResource(R.string.set_language)) },
             text = {
-                Column {
-                    LanguageMode.entries.forEachIndexed { index, mode ->
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    options.forEach { tag ->
+                        val isSelected = if (tag.isEmpty()) {
+                            selectedTag.isEmpty()
+                        } else {
+                            selectedTag.equals(tag, ignoreCase = true)
+                        }
                         androidx.compose.foundation.layout.Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    vm.language = mode
+                                    vm.languageTag = tag
                                     if (android.os.Build.VERSION.SDK_INT >= 33) {
-                                        val list = when (mode) {
-                                            LanguageMode.SYSTEM -> android.os.LocaleList.getEmptyLocaleList()
-                                            LanguageMode.TURKISH -> android.os.LocaleList.forLanguageTags("tr")
-                                            LanguageMode.ENGLISH -> android.os.LocaleList.forLanguageTags("en")
+                                        val list = if (tag.isEmpty()) {
+                                            android.os.LocaleList.getEmptyLocaleList()
+                                        } else {
+                                            android.os.LocaleList.forLanguageTags(tag)
                                         }
                                         context.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales = list
                                     }
@@ -602,8 +611,8 @@ private fun LanguageRow(vm: HfwViewModel) {
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            androidx.compose.material3.RadioButton(selected = vm.language == mode, onClick = null)
-                            Text(names[index], modifier = Modifier.padding(start = 12.dp))
+                            androidx.compose.material3.RadioButton(selected = isSelected, onClick = null)
+                            Text(displayNameFor(tag), modifier = Modifier.padding(start = 12.dp))
                         }
                     }
                 }

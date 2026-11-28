@@ -12,8 +12,6 @@ enum class AppSort { CHANGED_FIRST, NAME_ASC, NAME_DESC, SIZE_ASC, SIZE_DESC, IN
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-enum class LanguageMode { SYSTEM, TURKISH, ENGLISH }
-
 enum class IconSize(val px: Int) { PX_192(192), PX_256(256), PX_512(512) }
 
 enum class ActivityKind { HIDDEN, UNHIDDEN, RENAMED, ICON_CHANGED, RESET }
