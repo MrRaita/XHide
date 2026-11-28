@@ -33,6 +33,10 @@ android {
         versionName = "0.1.0"
     }
 
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     val customKeystore = (System.getenv("HFW_KEYSTORE")?.takeIf { it.isNotEmpty() }
         ?: System.getenv("FADALIAS_KEYSTORE")?.takeIf { it.isNotEmpty() })
         ?.takeIf { file(it).exists() }

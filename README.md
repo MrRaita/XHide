@@ -82,6 +82,10 @@ If you edit `sepolicy-module/`, rebuild `app/src/main/assets/hfw_sepolicy.zip` w
 
 Built with major contributions from [@MrRaita](https://github.com/MrRaita).
 
+## Translations
+
+Community translations are hosted on [Crowdin](https://crowdin.com/project/everyoneexe-HFW).
+
 ## Disclaimer
 
 Provided for personal device customization and educational purposes; use at your own risk.
