@@ -82,7 +82,7 @@ If you edit `sepolicy-module/`, rebuild `app/src/main/assets/hfw_sepolicy.zip` w
 
 - Built with major contributions from [@MrRaita](https://github.com/MrRaita).
 
-- App icon letterforms use [Madimi One](https://fonts.google.com/specimen/Madimi+One) by Taurai Valerie Mtake and Mirko Velimirovic (The Madimi One Project Authors), licensed under SIL OFL-1.1.
+- App icon letterforms are derived from the H, F, and W glyphs of [Madimi One](https://fonts.google.com/specimen/Madimi+One) by Taurai Valerie Mtake and Mirko Velimirovic (The Madimi One Project Authors), licensed under SIL OFL-1.1. The glyphs were converted to vector paths and adapted for the app icon.
 
 ## Translations
 
