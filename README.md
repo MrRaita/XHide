@@ -80,9 +80,9 @@ If you edit `sepolicy-module/`, rebuild `app/src/main/assets/hfw_sepolicy.zip` w
 
 ## Credits
 
-Built with major contributions from [@MrRaita](https://github.com/MrRaita).
+- Built with major contributions from [@MrRaita](https://github.com/MrRaita).
 
-App icon letterforms use [Madimi One](https://fonts.google.com/specimen/Madimi+One) by Taurai Valerie Mtake and Mirko Velimirovic (The Madimi One Project Authors), licensed under SIL OFL-1.1.
+- App icon letterforms use [Madimi One](https://fonts.google.com/specimen/Madimi+One) by Taurai Valerie Mtake and Mirko Velimirovic (The Madimi One Project Authors), licensed under SIL OFL-1.1.
 
 ## Translations
 
