@@ -1,9 +1,16 @@
 package dev.hfw.core
 
+import android.content.Context
+import android.os.Build
 import android.os.Process
 import android.os.UserHandle
+import android.provider.Settings
 import dev.hfw.state.HideScope
 import dev.hfw.state.Overlay
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Runs after a state update was persisted and published: decides which launcher signals the change needs
@@ -11,10 +18,63 @@ import dev.hfw.state.Overlay
  */
 internal object Coordinator {
     private val overlays = IconOverlays()
+    private val bootProbeStarted = AtomicBoolean(false)
+    private val probeRunning = AtomicBoolean(false)
+    private val probeExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "hfw-probe").apply { isDaemon = true } }
+
+    @Volatile
+    var lastProbe: IconOverlays.ProbeReport? = null
+        private set
 
     val overlaysSupported: Boolean get() = overlays.supported
     val overlaysBlocked: Boolean get() = overlays.blocked
     val overlayLast: Int get() = overlays.lastResult
+
+    fun ensureBootProbeAsync(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 34) return
+        if (!bootProbeStarted.compareAndSet(false, true)) return
+        probeExecutor.execute {
+            runCatching { runIconProbe(ctx, 0, hold = false) }
+        }
+    }
+
+    fun runIconProbe(ctx: Context, userId: Int = 0, hold: Boolean = false): IconOverlays.ProbeReport {
+        if (Build.VERSION.SDK_INT < 34) {
+            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+            val r = IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), boot, true, "Android 14+ required")
+            lastProbe = r
+            return r
+        }
+        if (!probeRunning.compareAndSet(false, true)) {
+            return lastProbe ?: IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), 0, true, "Probe in progress")
+        }
+        try {
+            val fut = probeExecutor.submit<IconOverlays.ProbeReport> {
+                synchronized(overlays) { overlays.probe(ctx, userId, hold) }
+            }
+            val report = try {
+                fut.get(3000, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                fut.cancel(true)
+                runCatching { synchronized(overlays) { overlays.clearProbe(ctx) } }
+                val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+                val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
+                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, "Probe timed out")
+            } catch (t: Throwable) {
+                val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+                val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
+                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, (t.message ?: t.toString()).take(200))
+            }
+            lastProbe = report
+            return report
+        } finally {
+            probeRunning.set(false)
+        }
+    }
+
+    fun clearIconProbe(ctx: Context) {
+        synchronized(overlays) { overlays.clearProbe(ctx) }
+    }
 
     fun afterUpdate(u: StateStore.Update, impl: Any?, requester: UserHandle?) {
         if (impl == null) {
@@ -161,25 +221,27 @@ internal object Coordinator {
             for (h in handles) byId[userIdOf(h, be)] = h
             val profile = byId[userId] ?: (runCatching { be.callStaticMethod(UserHandle::class.java, "of", userId) as? UserHandle }.getOrNull()) ?: return@execute
 
-            overlays.beginRound()
-            if ((userRule?.iconRev ?: 0L) > 0L) {
-                val out = overlays.apply(ctx, pkg, listOf(profile), userId)
-                val ok = out.status == Overlay.OK
-                StateStore.recordOverlay(pkg, if (ok) out.rev else userRule!!.overlayRev, out.status, userId)
-                if (ok && impl != null && !StateStore.snapshot.shouldHideScope(pkg, userId, ModuleCache.isXposedModule(pkg, null, ctx, profile, be), HideScope.LAUNCHER)) {
-                    Notifier.changed(impl, profile, listOf(pkg))
-                }
-            } else if ((globalRule?.iconRev ?: 0L) > 0L) {
-                val targets = byId.filter { (id, _) -> Notifier.installedIn(ctx, pkg, id) }.values.toList().ifEmpty { listOf(profile) }
-                val out = overlays.apply(ctx, pkg, targets)
-                val ok = out.status == Overlay.OK
-                StateStore.recordOverlay(pkg, if (ok) out.rev else globalRule!!.overlayRev, out.status)
-                if (ok && impl != null) {
-                    val latest = StateStore.snapshot
-                    for ((id, prof) in byId) {
-                        if (!Notifier.installedIn(ctx, pkg, id)) continue
-                        if (latest.shouldHideScope(pkg, id, ModuleCache.isXposedModule(pkg, null, ctx, prof, be), HideScope.LAUNCHER)) continue
-                        Notifier.changed(impl, prof, listOf(pkg))
+            synchronized(overlays) {
+                overlays.beginRound()
+                if ((userRule?.iconRev ?: 0L) > 0L) {
+                    val out = overlays.apply(ctx, pkg, listOf(profile), userId)
+                    val ok = out.status == Overlay.OK
+                    StateStore.recordOverlay(pkg, if (ok) out.rev else userRule!!.overlayRev, out.status, userId)
+                    if (ok && impl != null && !StateStore.snapshot.shouldHideScope(pkg, userId, ModuleCache.isXposedModule(pkg, null, ctx, profile, be), HideScope.LAUNCHER)) {
+                        Notifier.changed(impl, profile, listOf(pkg))
+                    }
+                } else if ((globalRule?.iconRev ?: 0L) > 0L) {
+                    val targets = byId.filter { (id, _) -> Notifier.installedIn(ctx, pkg, id) }.values.toList().ifEmpty { listOf(profile) }
+                    val out = overlays.apply(ctx, pkg, targets)
+                    val ok = out.status == Overlay.OK
+                    StateStore.recordOverlay(pkg, if (ok) out.rev else globalRule!!.overlayRev, out.status)
+                    if (ok && impl != null) {
+                        val latest = StateStore.snapshot
+                        for ((id, prof) in byId) {
+                            if (!Notifier.installedIn(ctx, pkg, id)) continue
+                            if (latest.shouldHideScope(pkg, id, ModuleCache.isXposedModule(pkg, null, ctx, prof, be), HideScope.LAUNCHER)) continue
+                            Notifier.changed(impl, prof, listOf(pkg))
+                        }
                     }
                 }
             }
@@ -204,39 +266,41 @@ internal object Coordinator {
             return
         }
         val be = Runtime.be()
-        overlays.beginRound()
         val announce = LinkedHashSet<String>()
         val announceUsers = LinkedHashSet<Pair<Int, String>>()
-        for (pkg in removals) {
-            overlays.remove(ctx, pkg)
-            StateStore.recordOverlay(pkg, 0L, Overlay.NONE)
-            announce.add(pkg)
-        }
-        for ((uid, pkg) in userRemovals) {
-            overlays.remove(ctx, pkg, uid)
-            StateStore.recordOverlay(pkg, 0L, Overlay.NONE, uid)
-            announceUsers.add(uid to pkg)
-        }
-        for (pkg in apply) {
-            val rule = StateStore.snapshot.apps[pkg] ?: continue
-            if (rule.iconRev == 0L) continue
-            // every profile that has the app (personal, work, clones); the requester's own user is the fallback
-            val targets = byId.filter { (id, _) -> Notifier.installedIn(ctx, pkg, id) }.values.toList().ifEmpty { listOf(user) }
-            if (!force && rule.overlayRev == rule.iconRev && rule.overlayStatus == Overlay.OK && targets.all { overlays.isEnabled(ctx, pkg, it) }) continue
-            val out = overlays.apply(ctx, pkg, targets)
-            val ok = out.status == Overlay.OK
-            StateStore.recordOverlay(pkg, if (ok) out.rev else rule.overlayRev, out.status)
-            if (ok) announce.add(pkg)
-        }
-        for ((uid, pkg) in userApply) {
-            val rule = StateStore.snapshot.icons[uid]?.get(pkg) ?: continue
-            if (rule.iconRev == 0L) continue
-            val targetHandle = byId[uid] ?: if (uid == requesterId) user else continue
-            if (!force && rule.overlayRev == rule.iconRev && rule.overlayStatus == Overlay.OK && overlays.isEnabled(ctx, pkg, targetHandle, uid)) continue
-            val out = overlays.apply(ctx, pkg, listOf(targetHandle), uid)
-            val ok = out.status == Overlay.OK
-            StateStore.recordOverlay(pkg, if (ok) out.rev else rule.overlayRev, out.status, uid)
-            if (ok) announceUsers.add(uid to pkg)
+        synchronized(overlays) {
+            overlays.beginRound()
+            for (pkg in removals) {
+                overlays.remove(ctx, pkg)
+                StateStore.recordOverlay(pkg, 0L, Overlay.NONE)
+                announce.add(pkg)
+            }
+            for ((uid, pkg) in userRemovals) {
+                overlays.remove(ctx, pkg, uid)
+                StateStore.recordOverlay(pkg, 0L, Overlay.NONE, uid)
+                announceUsers.add(uid to pkg)
+            }
+            for (pkg in apply) {
+                val rule = StateStore.snapshot.apps[pkg] ?: continue
+                if (rule.iconRev == 0L) continue
+                // every profile that has the app (personal, work, clones); the requester's own user is the fallback
+                val targets = byId.filter { (id, _) -> Notifier.installedIn(ctx, pkg, id) }.values.toList().ifEmpty { listOf(user) }
+                if (!force && rule.overlayRev == rule.iconRev && rule.overlayStatus == Overlay.OK && targets.all { overlays.isEnabled(ctx, pkg, it) }) continue
+                val out = overlays.apply(ctx, pkg, targets)
+                val ok = out.status == Overlay.OK
+                StateStore.recordOverlay(pkg, if (ok) out.rev else rule.overlayRev, out.status)
+                if (ok) announce.add(pkg)
+            }
+            for ((uid, pkg) in userApply) {
+                val rule = StateStore.snapshot.icons[uid]?.get(pkg) ?: continue
+                if (rule.iconRev == 0L) continue
+                val targetHandle = byId[uid] ?: if (uid == requesterId) user else continue
+                if (!force && rule.overlayRev == rule.iconRev && rule.overlayStatus == Overlay.OK && overlays.isEnabled(ctx, pkg, targetHandle, uid)) continue
+                val out = overlays.apply(ctx, pkg, listOf(targetHandle), uid)
+                val ok = out.status == Overlay.OK
+                StateStore.recordOverlay(pkg, if (ok) out.rev else rule.overlayRev, out.status, uid)
+                if (ok) announceUsers.add(uid to pkg)
+            }
         }
         if (impl == null || (announce.isEmpty() && announceUsers.isEmpty() && deferredWidgetSignals.isEmpty())) return
         val snap = StateStore.snapshot

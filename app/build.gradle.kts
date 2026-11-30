@@ -65,6 +65,12 @@ android {
                 ?: System.getenv("FADALIAS_CERT_SHA256")
                 ?: ""
             buildConfigField("String", "PINNED_CERT_SHA256", "\"$pinnedCert\"")
+            val sepolicyVersion = runCatching {
+                rootProject.file("sepolicy-module/module.prop").readLines()
+                    .firstOrNull { it.startsWith("versionCode=") }
+                    ?.substringAfter("versionCode=")?.trim()?.toIntOrNull()
+            }.getOrNull() ?: 2
+            buildConfigField("int", "BUNDLED_MODULE_VERSION", "$sepolicyVersion")
         }
     }
 

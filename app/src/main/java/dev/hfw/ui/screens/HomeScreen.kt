@@ -74,6 +74,7 @@ import dev.hfw.data.ActivityKind
 import dev.hfw.data.AppFilter
 import dev.hfw.data.AppItem
 import dev.hfw.data.Caps
+import dev.hfw.data.IconHealth
 import dev.hfw.data.UpdateState
 import dev.hfw.ui.components.AppIcon
 import dev.hfw.ui.components.HookStatusBadge
@@ -95,6 +96,7 @@ fun HomeScreen(
     vm: HfwViewModel,
     listState: LazyListState,
     onShowModule: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenAppsFilter: (AppFilter?) -> Unit,
     onOpenApp: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +113,7 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "status") { StatusCard(vm, active, onShowModule, Modifier.staggerIn(0, listState)) }
+        item(key = "status") { StatusCard(vm, active, onShowModule, onOpenSettings, Modifier.staggerIn(0, listState)) }
         item(key = "stats") { StatGrid(vm, onOpenAppsFilter, listState) }
         item(key = "launcher") { LauncherCard(vm, Modifier.staggerIn(3, listState)) }
         item(key = "recent") { RecentCard(vm, onOpenApp, Modifier.staggerIn(4, listState)) }
@@ -122,7 +124,7 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Unit, modifier: Modifier) {
+private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Unit, onOpenSettings: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val online = vm.link == Syncer.Link.ONLINE
     val good = online && vm.hooksProblems == 0 && !vm.restartNeeded
@@ -162,8 +164,9 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active_sub
     }
 
+    val iconsInactive = Caps.icon && vm.iconCount > 0 && vm.iconHealth != IconHealth.WORKING && online
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(if (iconsInactive) Modifier.clickable(onClick = onOpenSettings) else Modifier),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
     ) {
@@ -204,7 +207,16 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
                 AnimatedVisibility(visible = state == null) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
-                if (Caps.icon && vm.moduleState == dev.hfw.data.ModuleState.MISSING && online) {
+                if (iconsInactive) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_icons_inactive),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (Caps.icon && vm.iconHealth == IconHealth.MODULE_MISSING && online) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = onShowModule,

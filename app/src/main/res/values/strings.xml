@@ -267,4 +267,30 @@
     <string name="custom_apply">Apply</string>
     <string name="module_open">Open with root manager</string>
     <string name="module_open_failed">No root manager could open the file. Use “Save module file” instead</string>
+
+    <string name="icon_health_working">Working · tested %1$s</string>
+    <string name="icon_health_missing">Not installed. Custom icons need it</string>
+    <string name="icon_health_reboot">Installed. Reboot to activate</string>
+    <string name="icon_health_ineffective">Installed but not working. Make sure the module is enabled in your root manager</string>
+    <string name="icon_health_failed">Icon support failed: %1$s</string>
+    <string name="icon_health_unknown">Not tested yet</string>
+    <string name="icon_test_title">Test icon support</string>
+    <string name="icon_test_last">Last test: %1$s</string>
+    <string name="icon_test_now">Test now</string>
+    <string name="icon_verify_title">Verify applied icons</string>
+    <string name="icon_verify_sub">Checks that each custom icon is really visible. Runs only when an icon is set or an app or the module updates</string>
+    <string name="home_icons_inactive">Custom icons are not active</string>
+    <string name="icon_status_verified">Applied</string>
+    <string name="icon_status_unverified">Applied (not verified)</string>
+    <string name="icon_status_mismatch">Applied but not visible</string>
+    <string name="icon_status_waiting">Waiting for the module</string>
+    <string name="icon_banner_need_module">Custom icons need the SELinux module</string>
+    <string name="icon_banner_setup">Set up</string>
+    <string name="icon_details_copy">Copy details</string>
+    <string name="icon_details_title">Icon support details</string>
+    <string name="icon_details_reboot_msg">The SELinux rule module installation was started. Reboot your device to load the SELinux rule and activate custom icons.</string>
+    <string name="icon_details_copied">Details copied</string>
+    <string name="icon_test_state_working">working</string>
+    <string name="icon_test_state_failed">failed</string>
+    <string name="icon_test_state_unknown">not tested</string>
 </resources>

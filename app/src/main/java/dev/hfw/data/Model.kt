@@ -67,8 +67,27 @@ fun AppFilter.supported(): Boolean = when (this) {
     AppFilter.RENAMED -> Caps.name
 }
 
-/** State of the SELinux rule module as far as an unprivileged app can tell. */
-enum class ModuleState { UNKNOWN, VERIFIED, MISSING }
+/** Behavioral state of file-based icon overlay support (from the hook probe and end-to-end check). */
+enum class IconHealth {
+    WORKING,
+    MODULE_MISSING,
+    REBOOT_NEEDED,
+    INSTALLED_INEFFECTIVE,
+    FAILED_OTHER,
+    UNSUPPORTED,
+    UNKNOWN,
+}
+
+enum class IconVerifyStatus { NONE, VERIFIED, MISMATCH, SKIPPED }
+
+data class IconProbeInfo(
+    val state: String,
+    val cause: String,
+    val ts: Long,
+    val boot: Int,
+    val enforcing: Boolean,
+    val detail: String,
+)
 
 enum class UpdateState { UNKNOWN, CURRENT, APPLYING, FAILED, RESTART_NEEDED }
 

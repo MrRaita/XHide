@@ -100,7 +100,7 @@ import dev.hfw.HfwViewModel
 import dev.hfw.BuildConfig
 import dev.hfw.data.AppIconPreset
 import dev.hfw.data.Caps
-import dev.hfw.data.ModuleState
+import dev.hfw.data.IconHealth
 import dev.hfw.data.IconSize
 import dev.hfw.data.ThemeMode
 import dev.hfw.data.UpdateState
@@ -121,6 +121,8 @@ fun SettingsScreen(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importBackup(uri) }
     var confirmImport by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showIconDetails by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showRebootInfo by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmImport) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmImport = false },
@@ -246,9 +248,10 @@ fun SettingsScreen(
                 }
             }
 
-            // ---- advanced (hide scope) ----
+            // ---- advanced (hide scope & icon health) ----
             if (Caps.hide) item(key = "advanced") {
-                Group(R.string.group_advanced, if (vm.advancedMode) 7 else 1) {
+                val advCount = if (!vm.advancedMode) 1 else if (Caps.icon) 9 else 7
+                Group(R.string.group_advanced, advCount) {
                     SwitchRow(
                         icon = Icons.Rounded.Tune,
                         title = stringResource(R.string.set_advanced),
@@ -269,6 +272,39 @@ fun SettingsScreen(
                         SwitchRow(Icons.Rounded.Share, stringResource(R.string.scope_share_targets), stringResource(R.string.scope_share_targets_sub), vm.hideShareTargets, { vm.hideShareTargets = it })
                         SwitchRow(Icons.Rounded.Widgets, stringResource(R.string.scope_widgets), stringResource(R.string.scope_widgets_sub), vm.hideWidgets, { vm.hideWidgets = it })
                         SwitchRow(Icons.Rounded.NotificationsOff, stringResource(R.string.scope_notifications), stringResource(R.string.scope_notifications_sub), vm.hideNotifications, { vm.hideNotifications = it })
+                        if (Caps.icon) {
+                            val probe = vm.iconProbe
+                            val lastSummary = if (probe == null || probe.ts <= 0L) {
+                                stringResource(R.string.icon_test_state_unknown)
+                            } else {
+                                val stateText = stringResource(if (probe.state == "ok") R.string.icon_test_state_working else R.string.icon_test_state_failed)
+                                val rel = android.text.format.DateUtils.getRelativeTimeSpanString(probe.ts, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+                                "$stateText, $rel"
+                            }
+                            SettingItem(
+                                leadingContent = {
+                                    Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                headlineContent = { Text(stringResource(R.string.icon_test_title), fontWeight = FontWeight.Medium) },
+                                supportingContent = { Text(stringResource(R.string.icon_test_last, lastSummary)) },
+                                trailingContent = {
+                                    if (vm.probingIcon) {
+                                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        androidx.compose.material3.TextButton(onClick = { vm.runIconProbe() }) {
+                                            Text(stringResource(R.string.icon_test_now))
+                                        }
+                                    }
+                                },
+                            )
+                            SwitchRow(
+                                icon = Icons.Rounded.Image,
+                                title = stringResource(R.string.icon_verify_title),
+                                subtitle = stringResource(R.string.icon_verify_sub),
+                                checked = vm.verifyAppliedIcons,
+                                onChange = { vm.verifyAppliedIcons = it },
+                            )
+                        }
                     }
                 }
             }
@@ -280,19 +316,37 @@ fun SettingsScreen(
                     if (showUpdate) UpdateStatusRow(vm.updateState)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_system_name), stringResource(R.string.scope_system_sub), true)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_android_name), stringResource(R.string.scope_android_sub), true)
-                    if (Caps.icon) InfoRow(
-                        icon = Icons.Rounded.Security,
-                        title = stringResource(R.string.status_selinux),
-                        subtitle = stringResource(
-                            when (vm.moduleState) {
-                                ModuleState.VERIFIED -> R.string.status_installed
-                                ModuleState.MISSING -> R.string.status_missing
-                                ModuleState.UNKNOWN -> R.string.status_unverified
+                    if (Caps.icon) {
+                        val probe = vm.iconProbe
+                        val testedTime = if (probe != null && probe.ts > 0L) {
+                            android.text.format.DateUtils.getRelativeTimeSpanString(probe.ts, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+                        } else {
+                            stringResource(R.string.icon_test_state_unknown)
+                        }
+                        val sub = when (vm.iconHealth) {
+                            IconHealth.WORKING -> stringResource(R.string.icon_health_working, testedTime)
+                            IconHealth.MODULE_MISSING -> stringResource(R.string.icon_health_missing)
+                            IconHealth.REBOOT_NEEDED -> stringResource(R.string.icon_health_reboot)
+                            IconHealth.INSTALLED_INEFFECTIVE -> stringResource(R.string.icon_health_ineffective)
+                            IconHealth.FAILED_OTHER -> stringResource(R.string.icon_health_failed, probe?.detail?.ifEmpty { null } ?: "error")
+                            IconHealth.UNKNOWN, IconHealth.UNSUPPORTED -> stringResource(R.string.icon_health_unknown)
+                        }
+                        InfoRow(
+                            icon = Icons.Rounded.Security,
+                            title = stringResource(R.string.status_selinux),
+                            subtitle = sub,
+                            ok = vm.iconHealth == IconHealth.WORKING,
+                            onClick = {
+                                when (vm.iconHealth) {
+                                    IconHealth.MODULE_MISSING -> onShowModule()
+                                    IconHealth.REBOOT_NEEDED -> showRebootInfo = true
+                                    IconHealth.UNKNOWN -> vm.runIconProbe()
+                                    IconHealth.WORKING, IconHealth.INSTALLED_INEFFECTIVE, IconHealth.FAILED_OTHER -> showIconDetails = true
+                                    IconHealth.UNSUPPORTED -> Unit
+                                }
                             },
-                        ),
-                        ok = vm.moduleState == ModuleState.VERIFIED,
-                        onClick = if (vm.moduleState == ModuleState.VERIFIED) null else onShowModule,
-                    )
+                        )
+                    }
                 }
             }
 
@@ -365,6 +419,58 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    if (showRebootInfo) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRebootInfo = false },
+            title = { Text(stringResource(R.string.status_selinux)) },
+            text = { Text(stringResource(R.string.icon_details_reboot_msg)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showRebootInfo = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
+    }
+    if (showIconDetails) {
+        val probe = vm.iconProbe
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val detailsText = buildString {
+            appendLine("State: ${vm.iconHealth.name}")
+            if (probe != null) {
+                appendLine("Cause: ${probe.cause}")
+                appendLine("SELinux: ${if (probe.enforcing) "enforcing" else "permissive"}")
+                appendLine("Boot: ${probe.boot}")
+                if (probe.ts > 0L) appendLine("Tested: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(probe.ts))}")
+                if (probe.detail.isNotEmpty()) appendLine("Detail: ${probe.detail}")
+            }
+        }.trimEnd()
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showIconDetails = false },
+            title = { Text(stringResource(R.string.icon_details_title)) },
+            text = {
+                Text(
+                    text = detailsText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("HFW Icon Health", detailsText))
+                        android.widget.Toast.makeText(context, context.getString(R.string.icon_details_copied), android.widget.Toast.LENGTH_SHORT).show()
+                        showIconDetails = false
+                    },
+                ) { Text(stringResource(R.string.icon_details_copy)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showIconDetails = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
     }
 }
 

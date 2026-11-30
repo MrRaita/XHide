@@ -32,7 +32,9 @@ internal object PackageEvents {
     private var registeredOn: Context? = null
 
     fun ensureRegisteredAsync(context: Context) {
-        if (Runtime.isReloadPending() || registered) return
+        if (Runtime.isReloadPending()) return
+        Coordinator.ensureBootProbeAsync(context)
+        if (registered) return
         if (!scheduled.compareAndSet(false, true)) return
         try {
             Thread({

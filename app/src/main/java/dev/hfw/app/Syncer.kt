@@ -1,5 +1,6 @@
 package dev.hfw.app
 
+import dev.hfw.data.IconProbeInfo
 import dev.hfw.state.AppRule
 import dev.hfw.state.Limits
 import dev.hfw.state.Request
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -42,6 +44,8 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
     private val _overlayLast = MutableStateFlow(0)
     /** 0 = no overlay attempt yet, 1 = the last attempt worked (module present), 2 = blocked by SELinux. */
     val overlayLast: StateFlow<Int> get() = _overlayLast
+    private val _iconProbe = MutableStateFlow<IconProbeInfo?>(null)
+    val iconProbe: StateFlow<IconProbeInfo?> get() = _iconProbe
     private val _reload = MutableStateFlow("")
     /** Hook hot-reload state ("idle", "reloading", "ok", "failed", or "" if omitted by an older hook). */
     val reload: StateFlow<String> get() = _reload
@@ -102,11 +106,48 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
             _hookApps.value = it.apps
             _hookUserApps.value = it.icons
         }
-        client.status()?.let {
-            _overlayBlocked.value = it.optBoolean("overlayBlocked", false)
-            _overlayLast.value = it.optInt("overlayLast", 0)
-            _reload.value = it.optString("reload", "")
-            _hookApi.value = it.optInt("api", 0)
+        client.status()?.let { applyStatusJson(it) }
+    }
+
+    private fun applyStatusJson(o: JSONObject) {
+        _overlayBlocked.value = o.optBoolean("overlayBlocked", false)
+        _overlayLast.value = o.optInt("overlayLast", 0)
+        _reload.value = o.optString("reload", "")
+        _hookApi.value = o.optInt("api", 0)
+        _iconProbe.value = o.optJSONObject("iconProbe")?.let { p ->
+            IconProbeInfo(
+                state = p.optString("state", "unknown"),
+                cause = p.optString("cause", "other"),
+                ts = p.optLong("ts", 0L),
+                boot = p.optInt("boot", 0),
+                enforcing = p.optBoolean("enforcing", true),
+                detail = p.optString("detail", ""),
+            )
+        }
+    }
+
+    suspend fun runIconProbe(): IconProbeInfo? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val status = client.probe(hold = false) ?: run {
+                _link.value = Link.OFFLINE
+                return@withLock null
+            }
+            _link.value = Link.ONLINE
+            applyStatusJson(status)
+            _iconProbe.value
+        }
+    }
+
+    suspend fun verifyProbeEndToEnd(check: suspend () -> Boolean): Boolean? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val status = client.probe(hold = true) ?: return@withLock null
+            applyStatusJson(status)
+            if (_iconProbe.value?.state != "ok") return@withLock false
+            try {
+                check()
+            } finally {
+                client.probeClear()
+            }
         }
     }
 
