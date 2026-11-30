@@ -219,9 +219,12 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             iconHealth = IconHealth.UNKNOWN
             return
         }
+        val anyOk = syncer.hookApps.value.values.any { it.overlayStatus == Overlay.OK } ||
+            syncer.hookUserApps.value.values.any { m -> m.values.any { it.overlayStatus == Overlay.OK } }
+        val realOk = !overlayBlocked && (overlayLast == 1 || anyOk)
         val probe = iconProbe
         if (probe == null || probe.state == "unknown") {
-            iconHealth = IconHealth.UNKNOWN
+            iconHealth = if (realOk) IconHealth.WORKING else IconHealth.UNKNOWN
             return
         }
         val next = if (probe.state == "ok") {
@@ -234,6 +237,8 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 IconHealth.WORKING
             }
+        } else if (realOk && probe.cause == "other") {
+            IconHealth.WORKING
         } else if (probe.cause == "selinux") {
             val started = prefs.installStartedBoot
             val boot = if (probe.boot > 0) probe.boot else currentBootCount()
@@ -287,14 +292,16 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
                     iconProbe = p
                     if (p.state == "ok") {
                         val key = "${p.boot}:${BuildConfig.BUNDLED_MODULE_VERSION}"
-                        val res = syncer.verifyProbeEndToEnd {
-                            dev.hfw.app.IconHealthVerifier.checkProbeResource(getApplication())
-                        }
-                        if (res != null) {
-                            prefs.e2eProbeKey = key
-                            prefs.e2eProbeOk = res
-                            if (!res) {
-                                iconProbe = p.copy(state = "failed", cause = "other", detail = "Overlay active but resource not resolved")
+                        if (prefs.e2eProbeKey != key || !prefs.e2eProbeOk) {
+                            val res = syncer.verifyProbeEndToEnd {
+                                dev.hfw.app.IconHealthVerifier.checkProbeResource(getApplication())
+                            }
+                            if (res != null) {
+                                prefs.e2eProbeKey = key
+                                prefs.e2eProbeOk = res
+                                if (!res) {
+                                    iconProbe = p.copy(state = "failed", cause = "other", detail = "Overlay active but resource not resolved")
+                                }
                             }
                         }
                     }

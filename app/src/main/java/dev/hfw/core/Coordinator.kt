@@ -32,9 +32,23 @@ internal object Coordinator {
 
     fun ensureBootProbeAsync(ctx: Context) {
         if (Build.VERSION.SDK_INT < 34) return
+        if (lastProbe?.state == "ok") return
         if (!bootProbeStarted.compareAndSet(false, true)) return
         probeExecutor.execute {
-            runCatching { runIconProbe(ctx, 0, hold = false) }
+            val report = runCatching { runIconProbe(ctx, 0, hold = false) }.getOrNull()
+            if (report?.detail == "Probe timed out") bootProbeStarted.set(false)
+        }
+    }
+
+    private fun syncProbeFromRealOverlay(ctx: Context) {
+        if (overlays.lastResult == 1 && lastProbe?.state != "ok") {
+            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+            val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
+            lastProbe = IconOverlays.ProbeReport("ok", "none", System.currentTimeMillis(), boot, enforcing, "")
+        } else if (overlays.blocked && lastProbe?.state != "blocked") {
+            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+            val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
+            lastProbe = IconOverlays.ProbeReport("blocked", if (enforcing) "selinux" else "other", System.currentTimeMillis(), boot, enforcing, "Icon overlay blocked")
         }
     }
 
@@ -244,6 +258,7 @@ internal object Coordinator {
                         }
                     }
                 }
+                syncProbeFromRealOverlay(ctx)
             }
         }
     }
@@ -301,6 +316,7 @@ internal object Coordinator {
                 StateStore.recordOverlay(pkg, if (ok) out.rev else rule.overlayRev, out.status, uid)
                 if (ok) announceUsers.add(uid to pkg)
             }
+            syncProbeFromRealOverlay(ctx)
         }
         if (impl == null || (announce.isEmpty() && announceUsers.isEmpty() && deferredWidgetSignals.isEmpty())) return
         val snap = StateStore.snapshot
