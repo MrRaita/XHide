@@ -23,7 +23,7 @@ HFW hooks `system_server` rather than modifying target APKs, so app data, signat
 | Backup and restore | 8+ | Full `.zip` export and import of rules, labels, and icons |
 
 - Supports Main, Work, Clone, and Private Space profiles.
-- Detects Xposed modules automatically across classic and modern APIs, with per-app and bulk controls.
+- Detects Xposed modules automatically (classic and modern APIs), with per-app and bulk controls.
 - No `INTERNET` permission; all state stays local on-device.
 
 ### Where Apps Can Be Hidden (Hide Scopes)
@@ -33,12 +33,21 @@ Each app can use the global defaults from Settings or its own custom hide mask:
 - [x] **Launcher & App Drawer** — removes the app from launchers and `LauncherApps` queries.
 - [x] **Suggestions** — hides the app from launcher/system app suggestions.
 - [x] **Shortcuts** — hides pinned and dynamic app shortcuts.
-- [x] **Shortcut Configs** — hides shortcut creation activities from widget/shortcut pickers.
+- [x] **Shortcut Configs** — hides shortcut-creation screens from the widget and shortcut pickers.
 - [x] **Intent Chooser** — hides the app from "Open with" disambiguation dialogs.
 - [x] **Share Targets** — hides the app from the system share sheet.
 - [x] **Widgets** — hides the app's widgets from the widget picker.
-- [x] **Notifications** — suppresses notifications (and foreground-service listener visibility) from the app.
+- [x] **Notifications** — suppresses the app's notifications (and foreground-service listener visibility).
 - [ ] **More places?** — not sure what else needs to be hidden yet; open an issue if something is missing.
+
+### Customizing Names and Icons
+
+Names and icons work like hiding: set them globally or per profile, and reset them at any time.
+
+- [x] **Rename** — give any app a new name; the original name is always shown inside HFW.
+- [x] **Icons** — pick any image (it is cropped to a square) as an app's icon; system apps are supported too. On Android 14+ this needs the bundled SELinux module.
+- [x] **Profiles** — change one profile only, or apply the name and icon to all profiles at once.
+- [x] **HFW's own icon** — choose a preset or build your own with the color picker.
 
 ## Requirements
 
@@ -54,8 +63,8 @@ Each app can use the global defaults from Settings or its own custom hide mask:
 ## Notes
 
 - System apps are hidden from the list by default and can be toggled in the sort menu.
-- If you hide HFW itself from the launcher, open it again via **LSPosed/Vector -> Modules -> HFW**.
-- Clearing HFW app data removes local icon previews (active overlays continue working until reset); export a `.zip` backup beforehand.
+- If you hide HFW itself from the launcher, open it again via **LSPosed/Vector → Modules → HFW**.
+- Clearing HFW's app data removes the local icon previews (active overlays keep working until reset), so export a `.zip` backup first.
 
 ## Recovery (Boot Loop)
 

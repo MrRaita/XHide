@@ -23,7 +23,7 @@
     <string name="tile_icons">Custom icons</string>
     <string name="recent_title">Recent activity</string>
     <string name="activity_hidden">Hid %1$s</string>
-    <string name="activity_unhidden">Showed %1$s</string>
+    <string name="activity_unhidden">Unhid %1$s</string>
     <string name="activity_renamed">Renamed %1$s</string>
     <string name="activity_icon">Changed icon of %1$s</string>
     <string name="activity_reset">Reset %1$s</string>
@@ -32,7 +32,10 @@
     <string name="filter_icon">Icon changed</string>
     <string name="filter_renamed">Renamed</string>
     <string name="filter_hidden">Hidden</string>
-    <string name="apps_count_fmt">%1$d apps</string>
+    <plurals name="apps_count">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
     <string name="apps_empty">No apps match your search or filters</string>
     <string name="sort_title">Sort</string>
     <string name="sort_changed_first">Changed first</string>
@@ -45,8 +48,8 @@
     <string name="detail_actions">Customize</string>
     <string name="detail_info">App info</string>
     <string name="action_hide">Hide app</string>
-    <string name="action_hide_on">Hidden from the launcher</string>
-    <string name="action_hide_off">Visible in the launcher</string>
+    <string name="action_hide_on">Hidden</string>
+    <string name="action_hide_off">Visible</string>
     <string name="action_icon">Customize icon</string>
     <string name="action_icon_needs_module">Requires the SELinux module</string>
     <string name="action_icon_custom">Custom icon applied</string>
@@ -63,7 +66,7 @@
     <string name="rename_title">Customize name</string>
     <string name="rename_field">New name</string>
     <string name="icon_picker_title">Choose an icon</string>
-    <string name="icon_picker_hint">Pick an image. It is cropped to a square and applied system-wide</string>
+    <string name="icon_picker_hint">Pick an image. It is cropped to a square and applied system-wide.</string>
     <string name="icon_from_gallery">Choose from gallery</string>
     <string name="icon_reset">Restore original icon</string>
     <string name="module_required_title">SELinux module required</string>
@@ -87,7 +90,7 @@
     <string name="lang_system">System</string>
     <string name="set_icon_size">Icon resolution</string>
     <string name="set_refresh">Refresh launchers now</string>
-    <string name="set_refresh_sub">Re-announce every customized app and rebuild icon overlays</string>
+    <string name="set_refresh_sub">Notify launchers about every customized app and rebuild icon overlays</string>
     <string name="set_auto_modules">Hide Xposed modules</string>
     <string name="set_auto_modules_sub">Hide detected modules automatically</string>
     <string name="set_auto_clones">Hide cloned apps</string>
@@ -96,6 +99,8 @@
     <string name="profile_work">Work profile</string>
     <string name="profile_clone">Clone</string>
     <string name="profile_private">Private space</string>
+    <string name="scope_system_name">System framework (system)</string>
+    <string name="scope_android_name">Android system (android)</string>
     <string name="scope_system_sub">Scope is active</string>
     <string name="scope_android_sub">Scope is active</string>
     <string name="about_app">App</string>
@@ -115,7 +120,7 @@
     <string name="update_failed_reload">Hot reload failed. Reboot to apply changes</string>
     <string name="update_restart_no_reload">Hot reload is unavailable on this device. Reboot to update</string>
     <string name="status_pending">Queued edits</string>
-    <string name="status_unverified">Not tested yet · verified with the first icon</string>
+    <string name="status_unverified">Not verified yet · checked when you apply your first icon</string>
     <string name="module_saved">Saved. Install it from your root manager, then reboot</string>
     <string name="module_save_failed">Could not save the file</string>
     <string name="pill_module">Xposed module</string>
@@ -126,14 +131,14 @@
     <string name="msg_save_failed">Could not save the change</string>
     <string name="msg_icon_unreadable">That image could not be read or is too large</string>
     <string name="msg_refresh_sent">Refresh requested</string>
-    <string name="xposed_description">Rename apps, change their icons and hide them from the launcher (system-wide)</string>
+    <string name="xposed_description">Rename apps, change their icons and hide them across the system</string>
     <string name="group_diag">Diagnostics</string>
     <string name="set_sync">Sync now</string>
     <string name="set_sync_sub">Reload the app list and resend queued edits to the module</string>
     <string name="set_log">Module log</string>
     <string name="set_log_sub">Events from the module inside the system, ready to copy</string>
     <string name="log_title">Module log</string>
-    <string name="log_empty">No log lines. The module may not be running (is it enabled in LSPosed and the device rebooted?)</string>
+    <string name="log_empty">No log lines. The module may not be running. Make sure it is enabled in LSPosed/Vector and the device has been rebooted.</string>
     <string name="log_loading">Loading…</string>
     <string name="log_refresh">Refresh</string>
     <string name="log_copy">Copy</string>
@@ -142,9 +147,9 @@
     <string name="protected_ok">Continue</string>
     <string name="protected_cancel">Cancel</string>
     <string name="self_title">Change HFW\'s own name or icon?</string>
-    <string name="self_body">The new name and icon appear on the home screen and everywhere else in the system. Inside HFW the real name always stays, and your data is not affected. If you lose track of it, open it from LSPosed, Modules, HFW, or reset it here.</string>
+    <string name="self_body">The new name and icon appear on the home screen and everywhere else in the system. Inside HFW the real name is always shown, and your data is not affected. If you lose track of it, open it from LSPosed/Vector (Modules → HFW) or reset it here.</string>
     <string name="selfhide_title">Hide HFW from the launcher?</string>
-    <string name="selfhide_body">It will disappear from the home screen and app drawer. You can still open it from LSPosed, Modules, HFW.</string>
+    <string name="selfhide_body">It will disappear from the home screen and app drawer. You can still open it from LSPosed/Vector (Modules → HFW).</string>
     <string name="show_system_apps">Show system apps</string>
     <string name="show_system_apps_sub">Off by default</string>
     <string name="sys_warn_title">Show system apps?</string>
@@ -159,7 +164,7 @@
     <string name="sel_hide">Hide</string>
     <string name="sel_show">Show</string>
     <string name="sel_confirm_title">Reset to default?</string>
-    <string name="sel_confirm_body">The name, icon and hiding of the %d selected apps will be reset.</string>
+    <string name="sel_confirm_body">Name, icon and hiding will be reset for all selected apps (%d).</string>
     <string name="msg_bulk_done">Done</string>
     <string name="msg_bulk_nothing">Nothing to change for the selected apps</string>
 
@@ -182,7 +187,7 @@
     <string name="scope_widgets">Widgets</string>
     <string name="scope_widgets_sub">The widget picker</string>
     <string name="scope_notifications">Notifications</string>
-    <string name="scope_notifications_sub">Hide notifications from this app</string>
+    <string name="scope_notifications_sub">Hide the app\'s notifications</string>
     <string name="scope_tap_customize">Default (%1$d/%2$d) · Tap to customize</string>
     <string name="scope_tap_custom">Custom (%1$d/%2$d) · Tap to edit</string>
     <string name="scope_reset">Use the default</string>
@@ -190,7 +195,7 @@
     <string name="profile_apply_all">Apply name and icon to all profiles</string>
     <string name="profile_apply_all_sub">Off: only the profile shown above is changed</string>
     <string name="action_reset">Reset customizations</string>
-    <string name="action_reset_sub">Name, icon and hide state</string>
+    <string name="action_reset_sub">Name, icon and hiding</string>
     <string name="reset_title">Reset this app</string>
     <string name="reset_this_profile">This profile only</string>
     <string name="reset_all_profiles">All profiles</string>
@@ -232,6 +237,7 @@
     <string name="icon_custom_outline">Outline</string>
     <string name="icon_custom_text">Text</string>
     <string name="icon_transparent_bg">Transparent background</string>
+    <string name="icon_bg_transparent_note">The background is transparent. Turn that off in the icon list to pick a color.</string>
     <string name="set_palette_note">Picking a palette turns the system colors off automatically.</string>
     <string name="set_reduce_motion">Reduce animations</string>
     <string name="set_reduce_motion_sub">Calmer transitions</string>
@@ -247,12 +253,17 @@
     <string name="home_install_module">Install SELinux module</string>
     <string name="home_model_fmt">%1$s · SDK %2$d</string>
     <string name="hero_checking">Checking…</string>
-    <string name="hero_checking_sub">Talking to the module</string>
+    <string name="hero_checking_sub">Contacting the module</string>
     <string name="home_recent_empty">No recent changes yet</string>
     <string name="set_palette_custom">Custom color</string>
-    <string name="custom_hue">Hue</string>
-    <string name="custom_sat">Saturation</string>
     <string name="custom_hex">Hex code</string>
+    <string name="cp_hue">Hue</string>
+    <string name="cp_sv">Saturation and brightness</string>
+    <string name="cp_sv_state">Saturation %1$d%%, brightness %2$d%%</string>
+    <string name="cp_sat_up">More saturated</string>
+    <string name="cp_sat_down">Less saturated</string>
+    <string name="cp_val_up">Brighter</string>
+    <string name="cp_val_down">Darker</string>
     <string name="custom_apply">Apply</string>
     <string name="module_open">Open with root manager</string>
     <string name="module_open_failed">No root manager could open the file. Use “Save module file” instead</string>
