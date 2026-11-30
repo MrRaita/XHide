@@ -47,7 +47,6 @@ Names and icons work like hiding: set them globally or per profile, and reset th
 - [x] **Rename** — give any app a new name; the original name is always shown inside HFW.
 - [x] **Icons** — pick any image (it is cropped to a square) as an app's icon; system apps are supported too. On Android 14+ this needs the bundled SELinux module.
 - [x] **Profiles** — change one profile only, or apply the name and icon to all profiles at once.
-- [x] **Reset** — restore a single app, or select several apps and reset them in one go.
 - [x] **HFW's own icon** — choose a preset or build your own with the color picker.
 
 ## Requirements
