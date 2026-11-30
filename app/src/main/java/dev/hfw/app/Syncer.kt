@@ -46,6 +46,10 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
     val overlayLast: StateFlow<Int> get() = _overlayLast
     private val _iconProbe = MutableStateFlow<IconProbeInfo?>(null)
     val iconProbe: StateFlow<IconProbeInfo?> get() = _iconProbe
+    private val _sepolicyVersion = MutableStateFlow(0)
+    val sepolicyVersion: StateFlow<Int> get() = _sepolicyVersion
+    private val _sepolicyPendingVersion = MutableStateFlow(0)
+    val sepolicyPendingVersion: StateFlow<Int> get() = _sepolicyPendingVersion
     private val _reload = MutableStateFlow("")
     /** Hook hot-reload state ("idle", "reloading", "ok", "failed", or "" if omitted by an older hook). */
     val reload: StateFlow<String> get() = _reload
@@ -114,6 +118,10 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
         _overlayLast.value = o.optInt("overlayLast", 0)
         _reload.value = o.optString("reload", "")
         _hookApi.value = o.optInt("api", 0)
+        o.optJSONObject("sepolicy")?.let { s ->
+            _sepolicyVersion.value = if (s.optBoolean("present", false)) s.optInt("version", 0) else 0
+            _sepolicyPendingVersion.value = s.optInt("pendingVersion", 0)
+        }
         _iconProbe.value = o.optJSONObject("iconProbe")?.let { p ->
             IconProbeInfo(
                 state = p.optString("state", "unknown"),

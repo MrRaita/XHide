@@ -98,6 +98,14 @@ internal object Ipc {
         put("overlaySupported", Coordinator.overlaysSupported)
         put("overlayBlocked", Coordinator.overlaysBlocked)
         put("overlayLast", Coordinator.overlayLast)
+        val (mPresent, mVer, mPending) = Coordinator.moduleStatus()
+        put(
+            "sepolicy",
+            JSONObject()
+                .put("present", mPresent)
+                .put("version", mVer)
+                .put("pendingVersion", mPending),
+        )
         Coordinator.lastProbe?.let { p ->
             put(
                 "iconProbe",

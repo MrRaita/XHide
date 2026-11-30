@@ -165,8 +165,13 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
     }
 
     val iconsInactive = Caps.icon && vm.iconCount > 0 && vm.iconHealth != IconHealth.WORKING && online
+    val cardClick: (() -> Unit)? = when {
+        vm.moduleUpdateAvailable -> onShowModule
+        iconsInactive -> onOpenSettings
+        else -> null
+    }
     Card(
-        modifier = modifier.fillMaxWidth().then(if (iconsInactive) Modifier.clickable(onClick = onOpenSettings) else Modifier),
+        modifier = modifier.fillMaxWidth().then(if (cardClick != null) Modifier.clickable(onClick = cardClick) else Modifier),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
     ) {

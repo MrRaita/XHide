@@ -81,9 +81,14 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var pending by mutableStateOf(0); private set
     var iconHealth by mutableStateOf(if (Caps.icon) IconHealth.UNKNOWN else IconHealth.UNSUPPORTED); private set
     var iconProbe by mutableStateOf<IconProbeInfo?>(null); private set
+    private var sepolicyVersion by mutableStateOf(0)
+    private var sepolicyPendingVersion by mutableStateOf(0)
+    val activeSepolicyVersion: Int
+        get() = sepolicyVersion.takeIf { it > 0 } ?: iconProbe?.takeIf { it.markerPresent }?.markerVersion ?: 0
     val moduleUpdateAvailable: Boolean
         get() = Caps.icon && link == Syncer.Link.ONLINE &&
-            iconProbe?.let { it.markerPresent && it.markerVersion in 1 until BuildConfig.BUNDLED_MODULE_VERSION } == true
+            activeSepolicyVersion in 1 until BuildConfig.BUNDLED_MODULE_VERSION &&
+            sepolicyPendingVersion < BuildConfig.BUNDLED_MODULE_VERSION
     var updateState by mutableStateOf(UpdateState.UNKNOWN); private set
     private var mismatchSinceMs = 0L
     private var mismatchTimeoutJob: Job? = null
@@ -186,6 +191,8 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { syncer.overlayBlocked.collect { overlayBlocked = it; updateIconHealth() } }
         viewModelScope.launch { syncer.overlayLast.collect { overlayLast = it; updateIconHealth() } }
         viewModelScope.launch { syncer.iconProbe.collect { iconProbe = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.sepolicyVersion.collect { sepolicyVersion = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.sepolicyPendingVersion.collect { sepolicyPendingVersion = it; updateIconHealth() } }
         viewModelScope.launch { syncer.reverted.collect { if (it > 0) _messages.tryEmit(R.string.msg_reverted) } }
         refresh()
     }

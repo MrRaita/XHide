@@ -292,7 +292,7 @@ fun SettingsScreen(
                         val sub = when {
                             vm.moduleUpdateAvailable -> stringResource(
                                 R.string.icon_health_update_available,
-                                probe?.markerVersion ?: 0,
+                                vm.activeSepolicyVersion,
                                 BuildConfig.BUNDLED_MODULE_VERSION,
                             )
                             vm.iconHealth == IconHealth.WORKING -> stringResource(R.string.icon_health_working, testedTime)

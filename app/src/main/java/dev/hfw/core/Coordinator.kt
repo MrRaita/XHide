@@ -30,6 +30,8 @@ internal object Coordinator {
     val overlaysBlocked: Boolean get() = overlays.blocked
     val overlayLast: Int get() = overlays.lastResult
 
+    fun moduleStatus(): Triple<Boolean, Int, Int> = overlays.readModuleStatus()
+
     fun ensureBootProbeAsync(ctx: Context) {
         if (Build.VERSION.SDK_INT < 34) return
         if (lastProbe?.state == "ok") return

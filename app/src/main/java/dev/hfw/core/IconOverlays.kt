@@ -391,8 +391,17 @@ internal class IconOverlays {
     }
 
     /** Returns `(presentForCurrentBoot, moduleVersionCode)` from `/data/system/hfw/sepolicy_ready`. */
-    fun readModuleMarker(): Pair<Boolean, Int> = runCatching {
-        val marker = File(StateStore.dir, "sepolicy_ready")
+    fun readModuleMarker(): Pair<Boolean, Int> = readMarkerFile("sepolicy_ready")
+
+    /** Returns `(activePresent, activeVersion, pendingInstallVersion)` for the current boot. */
+    fun readModuleStatus(): Triple<Boolean, Int, Int> {
+        val (activePresent, activeVersion) = readMarkerFile("sepolicy_ready")
+        val (pendingPresent, pendingVersion) = readMarkerFile("sepolicy_installed")
+        return Triple(activePresent, activeVersion, if (pendingPresent) pendingVersion else 0)
+    }
+
+    private fun readMarkerFile(name: String): Pair<Boolean, Int> = runCatching {
+        val marker = File(StateStore.dir, name)
         if (!marker.isFile) return@runCatching false to 0
         val parts = marker.readText().trim().split(':', limit = 2)
         val ver = parts.getOrNull(0)?.toIntOrNull() ?: 0
