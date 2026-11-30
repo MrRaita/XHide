@@ -99,6 +99,9 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
         val fin = client.ping()
         if (fin != null && fin.hash == store.hash() && store.pendingCount == 0) store.markSynced()
         refreshOverlaysLocked()
+        if (android.os.Build.VERSION.SDK_INT >= 34 && (_iconProbe.value == null || _iconProbe.value?.state == "unknown")) {
+            client.probe(hold = false)?.let { applyStatusJson(it) }
+        }
     }
 
     private fun refreshOverlaysLocked() {

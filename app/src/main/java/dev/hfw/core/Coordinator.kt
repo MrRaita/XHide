@@ -35,7 +35,7 @@ internal object Coordinator {
         if (lastProbe?.state == "ok") return
         if (!bootProbeStarted.compareAndSet(false, true)) return
         probeExecutor.execute {
-            val report = runCatching { runIconProbe(ctx, 0, hold = false) }.getOrNull()
+            val report = runCatching { runIconProbe(ctx, 0, hold = false, timeoutMs = 8000L) }.getOrNull()
             if (report?.detail == "Probe timed out") bootProbeStarted.set(false)
         }
     }
@@ -52,7 +52,7 @@ internal object Coordinator {
         }
     }
 
-    fun runIconProbe(ctx: Context, userId: Int = 0, hold: Boolean = false): IconOverlays.ProbeReport {
+    fun runIconProbe(ctx: Context, userId: Int = 0, hold: Boolean = false, timeoutMs: Long = 3000L): IconOverlays.ProbeReport {
         if (Build.VERSION.SDK_INT < 34) {
             val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
             val r = IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), boot, true, "Android 14+ required")
@@ -67,7 +67,7 @@ internal object Coordinator {
                 synchronized(overlays) { overlays.probe(ctx, userId, hold) }
             }
             val report = try {
-                fut.get(3000, TimeUnit.MILLISECONDS)
+                fut.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 fut.cancel(true)
                 runCatching { synchronized(overlays) { overlays.clearProbe(ctx) } }
@@ -80,6 +80,11 @@ internal object Coordinator {
                 IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, (t.message ?: t.toString()).take(200))
             }
             lastProbe = report
+            if (report.state == "ok") {
+                HealthLog.event("icon probe: ok (boot=${report.boot}, enforcing=${report.enforcing})")
+            } else {
+                HealthLog.event("icon probe: ${report.state} (${report.cause}, enforcing=${report.enforcing}) - ${report.detail}")
+            }
             return report
         } finally {
             probeRunning.set(false)

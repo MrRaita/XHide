@@ -28,7 +28,10 @@ internal object PackageEvents {
 
     private val scheduled = AtomicBoolean(false)
     private var thread: HandlerThread? = null
+    @Volatile
     private var receiver: BroadcastReceiver? = null
+    @Volatile
+    private var bootReceiver: BroadcastReceiver? = null
     private var registeredOn: Context? = null
 
     fun ensureRegisteredAsync(context: Context) {
@@ -90,11 +93,24 @@ internal object PackageEvents {
                 return
             }
         }
+        val bootRcv = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+                    HealthLog.event("boot completed; scheduling icon probe")
+                    Coordinator.ensureBootProbeAsync(ctx ?: context)
+                }
+            }
+        }
+        runCatching {
+            context.registerReceiver(bootRcv, IntentFilter(Intent.ACTION_BOOT_COMPLETED), null, handler)
+            bootReceiver = bootRcv
+        }
         thread = ht
         receiver = rcv
         registeredOn = context
         registered = true
         HealthLog.event("package events registered (allUsers=$allUsers)")
+        Coordinator.ensureBootProbeAsync(context)
     }
 
     private fun handle(intent: Intent) {
@@ -140,10 +156,13 @@ internal object PackageEvents {
     fun stop() {
         val ctx = registeredOn
         val rcv = receiver
+        val brcv = bootReceiver
         if (ctx != null && rcv != null) runCatching { ctx.unregisterReceiver(rcv) }
+        if (ctx != null && brcv != null) runCatching { ctx.unregisterReceiver(brcv) }
         thread?.quitSafely()
         thread = null
         receiver = null
+        bootReceiver = null
         registeredOn = null
         allUsers = false
         registered = false
