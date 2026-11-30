@@ -790,12 +790,14 @@ private fun PickerSheet(
 @Composable
 private fun ThemeColorSheet(initial: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
     var color by remember { mutableStateOf(initial) }
+    var hexValid by remember { mutableStateOf(true) }
     PickerSheet(
         title = stringResource(R.string.set_palette_custom),
         onDismiss = onDismiss,
         onApply = { onApply(color) },
+        applyEnabled = hexValid,
     ) {
-        dev.hfw.ui.components.HfwColorPicker(color = initial, onColor = { color = it })
+        dev.hfw.ui.components.HfwColorPicker(color = initial, onColor = { color = it }, onValidChange = { hexValid = it })
     }
 }
 
@@ -963,9 +965,11 @@ private fun CustomAppIconSheet(vm: HfwViewModel, transparentBg: Boolean, onDismi
     var outline by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(vm.customIconOutline) }
     var fill by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(vm.customIconFill) }
     val effectiveBg = if (transparentBg) 0x00000000 else bg
+    var hexValid by remember { mutableStateOf(true) }
 
     PickerSheet(
         title = stringResource(R.string.icon_preset_custom),
+        applyEnabled = hexValid,
         onDismiss = onDismiss,
         onApply = {
             vm.applyCustomAppIcon(effectiveBg, outline, fill)
@@ -995,6 +999,7 @@ private fun CustomAppIconSheet(vm: HfwViewModel, transparentBg: Boolean, onDismi
         } else {
             androidx.compose.runtime.key(slot) {
                 dev.hfw.ui.components.HfwColorPicker(
+                    onValidChange = { hexValid = it },
                     color = when (slot) { 0 -> bg; 1 -> outline; else -> fill },
                     onColor = { c ->
                         when (slot) {

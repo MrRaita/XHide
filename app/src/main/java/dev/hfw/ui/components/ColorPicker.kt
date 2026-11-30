@@ -32,6 +32,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import dev.hfw.R
 
@@ -48,18 +57,34 @@ private fun parseHexColor(text: String): Int? {
  * [color] is only read once; give the picker a new `key` to restart it from another color.
  */
 @Composable
-fun HfwColorPicker(color: Int, onColor: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun HfwColorPicker(
+    color: Int,
+    onColor: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    onValidChange: (Boolean) -> Unit = {},
+) {
     val start = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) } }
     var hue by remember { mutableFloatStateOf(start[0]) }
     var sat by remember { mutableFloatStateOf(start[1]) }
     var value by remember { mutableFloatStateOf(start[2]) }
     var hex by remember { mutableStateOf(hexOf(color)) }
     val emit by rememberUpdatedState(onColor)
+    val emitValid by rememberUpdatedState(onValidChange)
+    // leaving the picker (or switching to another color slot) must never leave the caller thinking the hex is invalid
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { emitValid(true) } }
+    val svLabel = stringResource(R.string.cp_sv)
+    val svState = stringResource(R.string.cp_sv_state, (sat * 100).roundToInt(), (value * 100).roundToInt())
+    val hueLabel = stringResource(R.string.cp_hue)
+    val satUp = stringResource(R.string.cp_sat_up)
+    val satDown = stringResource(R.string.cp_sat_down)
+    val valUp = stringResource(R.string.cp_val_up)
+    val valDown = stringResource(R.string.cp_val_down)
 
     fun current(): Int = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
     fun changed() {
         val c = current()
         hex = hexOf(c)
+        emitValid(true)
         emit(c)
     }
 
@@ -71,6 +96,16 @@ fun HfwColorPicker(color: Int, onColor: (Int) -> Unit, modifier: Modifier = Modi
                 .fillMaxWidth()
                 .height(190.dp)
                 .clip(RoundedCornerShape(20.dp))
+                .semantics {
+                    contentDescription = svLabel
+                    stateDescription = svState
+                    customActions = listOf(
+                        CustomAccessibilityAction(satUp) { sat = (sat + 0.05f).coerceAtMost(1f); changed(); true },
+                        CustomAccessibilityAction(satDown) { sat = (sat - 0.05f).coerceAtLeast(0f); changed(); true },
+                        CustomAccessibilityAction(valUp) { value = (value + 0.05f).coerceAtMost(1f); changed(); true },
+                        CustomAccessibilityAction(valDown) { value = (value - 0.05f).coerceAtLeast(0f); changed(); true },
+                    )
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -106,6 +141,15 @@ fun HfwColorPicker(color: Int, onColor: (Int) -> Unit, modifier: Modifier = Modi
                 .fillMaxWidth()
                 .height(28.dp)
                 .clip(CircleShape)
+                .semantics {
+                    contentDescription = hueLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(hue, 0f..360f)
+                    setProgress { v ->
+                        hue = v.coerceIn(0f, 360f)
+                        changed()
+                        true
+                    }
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -145,6 +189,7 @@ fun HfwColorPicker(color: Int, onColor: (Int) -> Unit, modifier: Modifier = Modi
                 value = hex,
                 onValueChange = { v ->
                     hex = v.trim().removePrefix("#").uppercase().take(6)
+                    emitValid(parseHexColor(hex) != null)
                     parseHexColor(hex)?.let { c ->
                         val f = FloatArray(3)
                         android.graphics.Color.colorToHSV(c, f)

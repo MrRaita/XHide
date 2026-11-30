@@ -376,6 +376,7 @@ private fun RecentCard(vm: HfwViewModel, onOpenApp: (String) -> Unit, modifier: 
             if (entries.isEmpty()) {
                 Text(stringResource(R.string.home_recent_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
             } else {
+                val seen = HashSet<String>()
                 entries.forEach { e ->
                     val app = if (e.key.isNotEmpty()) {
                         vm.find(e.key)
@@ -402,7 +403,8 @@ private fun RecentCard(vm: HfwViewModel, onOpenApp: (String) -> Unit, modifier: 
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (app != null) {
-                            AppIcon(app, 36.dp, track = dev.hfw.ui.components.IconTrack.ROW)
+                            // only the first row of an app is a flight target (the same app can appear twice in the list)
+                            AppIcon(app, 36.dp, track = if (seen.add(app.key)) dev.hfw.ui.components.IconTrack.ROW else dev.hfw.ui.components.IconTrack.NONE)
                             Spacer(Modifier.width(12.dp))
                         }
                         Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

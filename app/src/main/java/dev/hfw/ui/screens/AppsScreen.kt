@@ -93,7 +93,8 @@ fun AppsScreen(
     val held = remember { arrayOfNulls<List<AppItem>>(1) }
     if (!holdOrder || held[0] == null) held[0] = live
     val shown = if (holdOrder) {
-        val byKey = live.associateBy { it.key }
+        // fresh data for every kept row, taken from the full list (a row can drop out of the filter while held)
+        val byKey = vm.apps.associateBy { it.key }
         held[0]!!.map { byKey[it.key] ?: it }
     } else {
         live
@@ -118,7 +119,7 @@ fun AppsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.apps_count_fmt, shown.size),
+                            text = androidx.compose.ui.res.pluralStringResource(R.plurals.apps_count, shown.size, shown.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),

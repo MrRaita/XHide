@@ -171,7 +171,7 @@ private fun PagerTitle(
                     .graphicsLayer {
                         val d = i - position()
                         if (reduceMotion) {
-                            alpha = if (kotlin.math.abs(d) < 0.5f) 1f else 0f
+                            alpha = if (nearest == i) 1f else 0f
                         } else {
                             alpha = (1f - kotlin.math.abs(d) * 1.4f).coerceIn(0f, 1f)
                             translationY = d * 16.dp.toPx()
