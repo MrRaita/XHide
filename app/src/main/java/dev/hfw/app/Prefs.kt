@@ -32,21 +32,6 @@ class Prefs(ctx: Context) {
     var installStartedBoot: Int
         get() = sp.getInt("installStartedBoot", -1)
         set(v) = sp.edit().putInt("installStartedBoot", v).apply()
-    var verifyAppliedIcons: Boolean
-        get() = sp.getBoolean("verifyAppliedIcons", true)
-        set(v) = sp.edit().putBoolean("verifyAppliedIcons", v).apply()
-    var e2eProbeKey: String
-        get() = sp.getString("e2eProbeKey", "") ?: ""
-        set(v) = sp.edit().putString("e2eProbeKey", v).apply()
-    var e2eProbeOk: Boolean
-        get() = sp.getBoolean("e2eProbeOk", true)
-        set(v) = sp.edit().putBoolean("e2eProbeOk", v).apply()
-    var verifiedModuleVersion: Int
-        get() = sp.getInt("verifiedModuleVersion", 0)
-        set(v) = sp.edit().putInt("verifiedModuleVersion", v).apply()
-    var iconVerifyCacheJson: String
-        get() = sp.getString("iconVerifyCacheJson", "") ?: ""
-        set(v) = sp.edit().putString("iconVerifyCacheJson", v).apply()
     /** Color of the custom palette (ARGB). Used when [palette] is -1. */
     var customColor: Int
         get() = sp.getInt("customColor", 0xFF4F7CAC.toInt())

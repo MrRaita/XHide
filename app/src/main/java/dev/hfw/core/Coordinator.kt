@@ -35,36 +35,38 @@ internal object Coordinator {
         if (lastProbe?.state == "ok") return
         if (!bootProbeStarted.compareAndSet(false, true)) return
         probeExecutor.execute {
-            val report = runCatching { runIconProbe(ctx, 0, hold = false, timeoutMs = 8000L) }.getOrNull()
+            val report = runCatching { runIconProbe(ctx, 0, timeoutMs = 8000L) }.getOrNull()
             if (report?.detail == "Probe timed out") bootProbeStarted.set(false)
         }
     }
 
     private fun syncProbeFromRealOverlay(ctx: Context) {
+        val (markerPresent, markerVersion) = overlays.readModuleMarker()
         if (overlays.lastResult == 1 && lastProbe?.state != "ok") {
             val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
             val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-            lastProbe = IconOverlays.ProbeReport("ok", "none", System.currentTimeMillis(), boot, enforcing, "")
+            lastProbe = IconOverlays.ProbeReport("ok", "none", System.currentTimeMillis(), boot, enforcing, "", markerPresent, markerVersion)
         } else if (overlays.blocked && lastProbe?.state != "blocked") {
             val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
             val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-            lastProbe = IconOverlays.ProbeReport("blocked", if (enforcing) "selinux" else "other", System.currentTimeMillis(), boot, enforcing, "Icon overlay blocked")
+            lastProbe = IconOverlays.ProbeReport("blocked", if (enforcing) "selinux" else "other", System.currentTimeMillis(), boot, enforcing, "Icon overlay blocked", markerPresent, markerVersion)
         }
     }
 
-    fun runIconProbe(ctx: Context, userId: Int = 0, hold: Boolean = false, timeoutMs: Long = 3000L): IconOverlays.ProbeReport {
+    fun runIconProbe(ctx: Context, userId: Int = 0, timeoutMs: Long = 8000L): IconOverlays.ProbeReport {
+        val (markerPresent, markerVersion) = overlays.readModuleMarker()
         if (Build.VERSION.SDK_INT < 34) {
             val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-            val r = IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), boot, true, "Android 14+ required")
+            val r = IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), boot, true, "Android 14+ required", markerPresent, markerVersion)
             lastProbe = r
             return r
         }
         if (!probeRunning.compareAndSet(false, true)) {
-            return lastProbe ?: IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), 0, true, "Probe in progress")
+            return lastProbe ?: IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), 0, true, "Probe in progress", markerPresent, markerVersion)
         }
         try {
             val fut = probeExecutor.submit<IconOverlays.ProbeReport> {
-                synchronized(overlays) { overlays.probe(ctx, userId, hold) }
+                synchronized(overlays) { overlays.probe(ctx, userId) }
             }
             val report = try {
                 fut.get(timeoutMs, TimeUnit.MILLISECONDS)
@@ -73,17 +75,17 @@ internal object Coordinator {
                 runCatching { synchronized(overlays) { overlays.clearProbe(ctx) } }
                 val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
                 val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, "Probe timed out")
+                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, "Probe timed out", markerPresent, markerVersion)
             } catch (t: Throwable) {
                 val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
                 val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, (t.message ?: t.toString()).take(200))
+                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, (t.message ?: t.toString()).take(200), markerPresent, markerVersion)
             }
             lastProbe = report
             if (report.state == "ok") {
-                HealthLog.event("icon probe: ok (boot=${report.boot}, enforcing=${report.enforcing})")
+                HealthLog.event("icon probe: ok (boot=${report.boot}, enforcing=${report.enforcing}, marker=${report.markerPresent})")
             } else {
-                HealthLog.event("icon probe: ${report.state} (${report.cause}, enforcing=${report.enforcing}) - ${report.detail}")
+                HealthLog.event("icon probe: ${report.state} (${report.cause}, enforcing=${report.enforcing}, marker=${report.markerPresent}) - ${report.detail}")
             }
             return report
         } finally {

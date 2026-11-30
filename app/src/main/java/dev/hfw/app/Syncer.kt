@@ -99,9 +99,6 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
         val fin = client.ping()
         if (fin != null && fin.hash == store.hash() && store.pendingCount == 0) store.markSynced()
         refreshOverlaysLocked()
-        if (android.os.Build.VERSION.SDK_INT >= 34 && (_iconProbe.value == null || _iconProbe.value?.state == "unknown")) {
-            client.probe(hold = false)?.let { applyStatusJson(it) }
-        }
     }
 
     private fun refreshOverlaysLocked() {
@@ -125,32 +122,9 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
                 boot = p.optInt("boot", 0),
                 enforcing = p.optBoolean("enforcing", true),
                 detail = p.optString("detail", ""),
+                markerPresent = p.optBoolean("marker", false),
+                markerVersion = p.optInt("markerVersion", 0),
             )
-        }
-    }
-
-    suspend fun runIconProbe(): IconProbeInfo? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val status = client.probe(hold = false) ?: run {
-                _link.value = Link.OFFLINE
-                return@withLock null
-            }
-            _link.value = Link.ONLINE
-            applyStatusJson(status)
-            _iconProbe.value
-        }
-    }
-
-    suspend fun verifyProbeEndToEnd(check: suspend () -> Boolean): Boolean? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val status = client.probe(hold = true) ?: return@withLock null
-            applyStatusJson(status)
-            if (_iconProbe.value?.state != "ok") return@withLock false
-            try {
-                check()
-            } finally {
-                client.probeClear()
-            }
         }
     }
 

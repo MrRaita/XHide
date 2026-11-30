@@ -52,7 +52,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +71,6 @@ import dev.hfw.data.AppItem
 import dev.hfw.data.AppProfile
 import dev.hfw.data.Caps
 import dev.hfw.data.IconHealth
-import dev.hfw.data.IconVerifyStatus
 import dev.hfw.state.Overlay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -347,10 +345,6 @@ fun DetailScreen(
                 Spacer(Modifier.height(12.dp))
             }
             if (Caps.icon) {
-                LaunchedEffect(app.key, app.iconRev, app.iconStatus, vm.iconHealth, vm.verifyAppliedIcons) {
-                    vm.verifyAppIconIfNeeded(app)
-                }
-                val verifyStatus = vm.iconVerifications["${app.userId}:${app.pkg}"] ?: IconVerifyStatus.NONE
                 ActionCard(
                     icon = Icons.Rounded.Image,
                     title = stringResource(R.string.action_icon),
@@ -358,9 +352,7 @@ fun DetailScreen(
                         app.lookProtected -> stringResource(R.string.action_protected)
                         app.iconChanged && (app.iconStatus == Overlay.FAILED || app.iconStatus == Overlay.BLOCKED) -> stringResource(R.string.action_icon_failed)
                         app.iconChanged && (vm.iconHealth == IconHealth.UNKNOWN || vm.iconHealth == IconHealth.REBOOT_NEEDED) -> stringResource(R.string.icon_status_waiting)
-                        app.iconChanged && app.iconStatus == Overlay.OK && verifyStatus == IconVerifyStatus.MISMATCH -> stringResource(R.string.icon_status_mismatch)
-                        app.iconChanged && app.iconStatus == Overlay.OK && verifyStatus == IconVerifyStatus.VERIFIED -> stringResource(R.string.icon_status_verified)
-                        app.iconChanged && app.iconStatus == Overlay.OK -> stringResource(R.string.icon_status_unverified)
+                        app.iconChanged && app.iconStatus == Overlay.OK -> stringResource(R.string.icon_status_verified)
                         app.iconChanged -> stringResource(R.string.action_icon_pending)
                         else -> stringResource(R.string.action_icon_default)
                     },

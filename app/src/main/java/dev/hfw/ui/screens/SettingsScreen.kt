@@ -248,10 +248,9 @@ fun SettingsScreen(
                 }
             }
 
-            // ---- advanced (hide scope & icon health) ----
+            // ---- advanced (hide scope) ----
             if (Caps.hide) item(key = "advanced") {
-                val advCount = if (!vm.advancedMode) 1 else if (Caps.icon) 9 else 7
-                Group(R.string.group_advanced, advCount) {
+                Group(R.string.group_advanced, if (vm.advancedMode) 7 else 1) {
                     SwitchRow(
                         icon = Icons.Rounded.Tune,
                         title = stringResource(R.string.set_advanced),
@@ -272,39 +271,6 @@ fun SettingsScreen(
                         SwitchRow(Icons.Rounded.Share, stringResource(R.string.scope_share_targets), stringResource(R.string.scope_share_targets_sub), vm.hideShareTargets, { vm.hideShareTargets = it })
                         SwitchRow(Icons.Rounded.Widgets, stringResource(R.string.scope_widgets), stringResource(R.string.scope_widgets_sub), vm.hideWidgets, { vm.hideWidgets = it })
                         SwitchRow(Icons.Rounded.NotificationsOff, stringResource(R.string.scope_notifications), stringResource(R.string.scope_notifications_sub), vm.hideNotifications, { vm.hideNotifications = it })
-                        if (Caps.icon) {
-                            val probe = vm.iconProbe
-                            val lastSummary = if (probe == null || probe.ts <= 0L) {
-                                stringResource(R.string.icon_test_state_unknown)
-                            } else {
-                                val stateText = stringResource(if (probe.state == "ok") R.string.icon_test_state_working else R.string.icon_test_state_failed)
-                                val rel = android.text.format.DateUtils.getRelativeTimeSpanString(probe.ts, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
-                                "$stateText, $rel"
-                            }
-                            SettingItem(
-                                leadingContent = {
-                                    Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                },
-                                headlineContent = { Text(stringResource(R.string.icon_test_title), fontWeight = FontWeight.Medium) },
-                                supportingContent = { Text(stringResource(R.string.icon_test_last, lastSummary)) },
-                                trailingContent = {
-                                    if (vm.probingIcon) {
-                                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        androidx.compose.material3.TextButton(onClick = { vm.runIconProbe() }) {
-                                            Text(stringResource(R.string.icon_test_now))
-                                        }
-                                    }
-                                },
-                            )
-                            SwitchRow(
-                                icon = Icons.Rounded.Image,
-                                title = stringResource(R.string.icon_verify_title),
-                                subtitle = stringResource(R.string.icon_verify_sub),
-                                checked = vm.verifyAppliedIcons,
-                                onChange = { vm.verifyAppliedIcons = it },
-                            )
-                        }
                     }
                 }
             }
@@ -340,8 +306,7 @@ fun SettingsScreen(
                                 when (vm.iconHealth) {
                                     IconHealth.MODULE_MISSING -> onShowModule()
                                     IconHealth.REBOOT_NEEDED -> showRebootInfo = true
-                                    IconHealth.UNKNOWN -> vm.runIconProbe()
-                                    IconHealth.WORKING, IconHealth.INSTALLED_INEFFECTIVE, IconHealth.FAILED_OTHER -> showIconDetails = true
+                                    IconHealth.WORKING, IconHealth.INSTALLED_INEFFECTIVE, IconHealth.FAILED_OTHER, IconHealth.UNKNOWN -> showIconDetails = true
                                     IconHealth.UNSUPPORTED -> Unit
                                 }
                             },
@@ -440,6 +405,7 @@ fun SettingsScreen(
             if (probe != null) {
                 appendLine("Cause: ${probe.cause}")
                 appendLine("SELinux: ${if (probe.enforcing) "enforcing" else "permissive"}")
+                appendLine("Module marker: ${if (probe.markerPresent) "present (v${probe.markerVersion})" else "absent"}")
                 appendLine("Boot: ${probe.boot}")
                 if (probe.ts > 0L) appendLine("Tested: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(probe.ts))}")
                 if (probe.detail.isNotEmpty()) appendLine("Detail: ${probe.detail}")

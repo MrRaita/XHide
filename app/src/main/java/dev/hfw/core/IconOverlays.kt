@@ -38,6 +38,8 @@ internal class IconOverlays {
         val boot: Int,
         val enforcing: Boolean,
         val detail: String,
+        val markerPresent: Boolean = false,
+        val markerVersion: Int = 0,
     )
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= 34
@@ -331,22 +333,22 @@ internal class IconOverlays {
     }
 
     /**
-     * Runs an end-to-end file-descriptor FRRO probe against [Identity.PACKAGE]'s `drawable/hfw_probe`.
-     * When [hold] is true and the probe succeeds, the probe overlay remains registered until [clearProbe] is called.
+     * Checks the SELinux module's boot marker (`/data/system/hfw/sepolicy_ready` vs `/proc/sys/kernel/random/boot_id`)
+     * and runs a one-shot file-descriptor FRRO probe against [Identity.PACKAGE]'s `drawable/hfw_probe`.
      */
-    fun probe(ctx: Context, userId: Int, hold: Boolean = false): ProbeReport {
+    fun probe(ctx: Context, userId: Int): ProbeReport {
         val now = System.currentTimeMillis()
         val boot = bootCount(ctx)
         val enforcing = isSELinuxEnforced()
-        if (!supported) return ProbeReport("unknown", "other", now, boot, enforcing, "Android 14+ required")
-        val a = api ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay API unavailable")
-        val om = overlayManager(ctx) ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay service unavailable")
+        val (markerPresent, markerVersion) = readModuleMarker()
+        if (!supported) return ProbeReport("unknown", "other", now, boot, enforcing, "Android 14+ required", markerPresent, markerVersion)
+        val a = api ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay API unavailable", markerPresent, markerVersion)
+        val om = overlayManager(ctx) ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay service unavailable", markerPresent, markerVersion)
 
         val pkg = Identity.PACKAGE
         val ovName = "hfw_probe"
         val dir = iconDir()
         val file = File(dir, "hfw_probe.png")
-        var ok = false
         val identity = Binder.clearCallingIdentity()
         try {
             dir.mkdirs()
@@ -369,11 +371,10 @@ internal class IconOverlays {
                 val avc = if (enforcing) readAvcSnippet() else null
                 val cause = if (enforcing) "selinux" else "other"
                 val detail = (avc ?: "Overlay not active (no idmap)").take(200)
-                return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail)
+                return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail, markerPresent, markerVersion)
             }
-            ok = true
             lastResult = 1
-            return ProbeReport("ok", "none", now, boot, enforcing, "")
+            return ProbeReport("ok", "none", now, boot, enforcing, "", markerPresent, markerVersion)
         } catch (t: Throwable) {
             val err = root(t)
             val sig = isSelinuxSignature(t, err)
@@ -381,15 +382,24 @@ internal class IconOverlays {
             val avc = if (cause == "selinux") readAvcSnippet() else null
             if (cause == "selinux") lastResult = 2
             val detail = (avc ?: err).take(200)
-            return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail)
+            return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail, markerPresent, markerVersion)
         } finally {
-            if (!hold || !ok) {
-                unregisterByName(a, om, ovName)
-                runCatching { file.delete() }
-            }
+            unregisterByName(a, om, ovName)
+            runCatching { file.delete() }
             Binder.restoreCallingIdentity(identity)
         }
     }
+
+    /** Returns `(presentForCurrentBoot, moduleVersionCode)` from `/data/system/hfw/sepolicy_ready`. */
+    fun readModuleMarker(): Pair<Boolean, Int> = runCatching {
+        val marker = File(StateStore.dir, "sepolicy_ready")
+        if (!marker.isFile) return@runCatching false to 0
+        val parts = marker.readText().trim().split(':', limit = 2)
+        val ver = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val markerBootId = parts.getOrNull(1)?.trim().orEmpty()
+        val currentBootId = File("/proc/sys/kernel/random/boot_id").readText().trim()
+        (markerBootId.isNotEmpty() && markerBootId == currentBootId) to ver
+    }.getOrDefault(false to 0)
 
     fun clearProbe(ctx: Context) {
         val a = api ?: return

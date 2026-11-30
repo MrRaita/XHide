@@ -24,7 +24,6 @@ import dev.hfw.data.Caps
 import dev.hfw.data.IconHealth
 import dev.hfw.data.IconProbeInfo
 import dev.hfw.data.IconSize
-import dev.hfw.data.IconVerifyStatus
 import dev.hfw.data.ThemeMode
 import dev.hfw.data.UpdateState
 import dev.hfw.data.supported
@@ -82,8 +81,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var pending by mutableStateOf(0); private set
     var iconHealth by mutableStateOf(if (Caps.icon) IconHealth.UNKNOWN else IconHealth.UNSUPPORTED); private set
     var iconProbe by mutableStateOf<IconProbeInfo?>(null); private set
-    var probingIcon by mutableStateOf(false); private set
-    var iconVerifications by mutableStateOf<Map<String, IconVerifyStatus>>(emptyMap()); private set
     var updateState by mutableStateOf(UpdateState.UNKNOWN); private set
     private var mismatchSinceMs = 0L
     private var mismatchTimeoutJob: Job? = null
@@ -110,14 +107,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var customIconOutline by mutableStateOf(prefs.customIconOutline)
     var customIconFill by mutableStateOf(prefs.customIconFill)
     private val iconMutex = Mutex()
-    private var _verifyAppliedIcons by mutableStateOf(prefs.verifyAppliedIcons)
-    var verifyAppliedIcons: Boolean
-        get() = _verifyAppliedIcons
-        set(v) {
-            _verifyAppliedIcons = v
-            prefs.verifyAppliedIcons = v
-            if (!v) iconVerifications = emptyMap()
-        }
     private var _reduce by mutableStateOf(prefs.reduceMotion)
     var reduceMotion: Boolean get() = _reduce; set(v) { _reduce = v; prefs.reduceMotion = v }
     private var _navStyle by mutableStateOf(prefs.navStyle)
@@ -175,12 +164,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     private var changes by mutableStateOf(0L)
 
     init {
-        if (prefs.verifiedModuleVersion != BuildConfig.BUNDLED_MODULE_VERSION) {
-            prefs.iconVerifyCacheJson = ""
-            prefs.verifiedModuleVersion = BuildConfig.BUNDLED_MODULE_VERSION
-        } else {
-            loadVerifyCache()
-        }
         viewModelScope.launch {
             store.changes.collect { changes = it; rebuild(); pending = store.pendingCount }
         }
@@ -204,9 +187,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    private var e2eCheckRunning = false
-    private var lastVerifiedHealth: IconHealth = IconHealth.UNKNOWN
-
     fun currentBootCount(): Int =
         runCatching { android.provider.Settings.Global.getInt(getApplication<Application>().contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
 
@@ -222,94 +202,27 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         val anyOk = syncer.hookApps.value.values.any { it.overlayStatus == Overlay.OK } ||
             syncer.hookUserApps.value.values.any { m -> m.values.any { it.overlayStatus == Overlay.OK } }
         val realOk = !overlayBlocked && (overlayLast == 1 || anyOk)
-        val probe = iconProbe
-        if (probe == null || probe.state == "unknown") {
-            iconHealth = if (realOk) IconHealth.WORKING else IconHealth.UNKNOWN
+        if (realOk) {
+            iconHealth = IconHealth.WORKING
             return
         }
-        val next = if (probe.state == "ok") {
-            val key = "${probe.boot}:${BuildConfig.BUNDLED_MODULE_VERSION}"
-            if (prefs.e2eProbeKey != key) {
-                ensureEndToEndProbeIfNeeded(key)
-                IconHealth.WORKING
-            } else if (!prefs.e2eProbeOk) {
-                IconHealth.FAILED_OTHER
-            } else {
-                IconHealth.WORKING
-            }
-        } else if (realOk && probe.cause == "other") {
-            IconHealth.WORKING
-        } else if (probe.cause == "selinux") {
-            val started = prefs.installStartedBoot
-            val boot = if (probe.boot > 0) probe.boot else currentBootCount()
-            when {
-                started <= 0 -> IconHealth.MODULE_MISSING
-                boot <= started -> IconHealth.REBOOT_NEEDED
-                else -> IconHealth.INSTALLED_INEFFECTIVE
-            }
-        } else {
-            IconHealth.FAILED_OTHER
+        val probe = iconProbe
+        if (probe == null || probe.state == "unknown") {
+            iconHealth = IconHealth.UNKNOWN
+            return
         }
-        val transitionedToWorking = lastVerifiedHealth != IconHealth.WORKING && next == IconHealth.WORKING
-        lastVerifiedHealth = next
-        iconHealth = next
-        if (transitionedToWorking && verifyAppliedIcons) {
-            viewModelScope.launch(Dispatchers.IO) {
-                apps.filter { it.iconChanged && it.iconStatus == Overlay.OK }.forEach { verifyAppIconInternal(it) }
-            }
-        }
-    }
-
-    private fun ensureEndToEndProbeIfNeeded(cacheKey: String) {
-        if (e2eCheckRunning) return
-        e2eCheckRunning = true
-        viewModelScope.launch {
-            try {
-                val res = syncer.verifyProbeEndToEnd {
-                    dev.hfw.app.IconHealthVerifier.checkProbeResource(getApplication())
+        iconHealth = when {
+            probe.state == "ok" -> IconHealth.WORKING
+            probe.cause == "selinux" -> {
+                val started = prefs.installStartedBoot
+                val boot = if (probe.boot > 0) probe.boot else currentBootCount()
+                when {
+                    probe.markerPresent -> IconHealth.INSTALLED_INEFFECTIVE
+                    started > 0 && boot <= started -> IconHealth.REBOOT_NEEDED
+                    else -> IconHealth.MODULE_MISSING
                 }
-                if (res != null) {
-                    prefs.e2eProbeKey = cacheKey
-                    prefs.e2eProbeOk = res
-                    if (!res) {
-                        iconProbe = iconProbe?.copy(state = "failed", cause = "other", detail = "Overlay active but resource not resolved")
-                    }
-                    updateIconHealth()
-                }
-            } finally {
-                e2eCheckRunning = false
             }
-        }
-    }
-
-    fun runIconProbe() {
-        if (!Caps.icon || probingIcon) return
-        probingIcon = true
-        viewModelScope.launch {
-            try {
-                val p = syncer.runIconProbe()
-                if (p != null) {
-                    iconProbe = p
-                    if (p.state == "ok") {
-                        val key = "${p.boot}:${BuildConfig.BUNDLED_MODULE_VERSION}"
-                        if (prefs.e2eProbeKey != key || !prefs.e2eProbeOk) {
-                            val res = syncer.verifyProbeEndToEnd {
-                                dev.hfw.app.IconHealthVerifier.checkProbeResource(getApplication())
-                            }
-                            if (res != null) {
-                                prefs.e2eProbeKey = key
-                                prefs.e2eProbeOk = res
-                                if (!res) {
-                                    iconProbe = p.copy(state = "failed", cause = "other", detail = "Overlay active but resource not resolved")
-                                }
-                            }
-                        }
-                    }
-                    updateIconHealth()
-                }
-            } finally {
-                probingIcon = false
-            }
+            else -> IconHealth.FAILED_OTHER
         }
     }
 
@@ -319,56 +232,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             prefs.installStartedBoot = boot
             updateIconHealth()
         }
-    }
-
-    fun verifyAppIconIfNeeded(item: AppItem) {
-        if (!Caps.icon || !verifyAppliedIcons || iconHealth != IconHealth.WORKING) return
-        if (!item.iconChanged || item.iconStatus != Overlay.OK) return
-        viewModelScope.launch(Dispatchers.IO) {
-            verifyAppIconInternal(item)
-        }
-    }
-
-    private fun verifyAppIconInternal(item: AppItem) {
-        val ctx = getApplication<Application>()
-        val boot = iconProbe?.boot?.takeIf { it > 0 } ?: currentBootCount()
-        val lastUpdate = dev.hfw.app.IconHealthVerifier.appLastUpdateTime(ctx, item.pkg)
-        val expectedKey = "${item.iconRev}:$boot:$lastUpdate:${BuildConfig.BUNDLED_MODULE_VERSION}"
-        val mapKey = "${item.userId}:${item.pkg}"
-        val cache = runCatching {
-            if (prefs.iconVerifyCacheJson.isEmpty()) org.json.JSONObject() else org.json.JSONObject(prefs.iconVerifyCacheJson)
-        }.getOrDefault(org.json.JSONObject())
-        val existing = cache.optString(mapKey, "")
-        if (existing.startsWith("$expectedKey:")) {
-            val status = runCatching { IconVerifyStatus.valueOf(existing.substringAfterLast(':')) }.getOrDefault(IconVerifyStatus.NONE)
-            if (status != IconVerifyStatus.NONE) {
-                iconVerifications = iconVerifications + (mapKey to status)
-                return
-            }
-        }
-        val expectedPng = store.iconBytes(item.pkg, item.userId)?.first
-        val status = dev.hfw.app.IconHealthVerifier.verifyAppIcon(ctx, item.pkg, item.userId, expectedPng)
-        cache.put(mapKey, "$expectedKey:${status.name}")
-        prefs.iconVerifyCacheJson = cache.toString()
-        prefs.verifiedModuleVersion = BuildConfig.BUNDLED_MODULE_VERSION
-        iconVerifications = iconVerifications + (mapKey to status)
-    }
-
-    private fun loadVerifyCache() {
-        if (prefs.iconVerifyCacheJson.isEmpty()) return
-        val cache = runCatching { org.json.JSONObject(prefs.iconVerifyCacheJson) }.getOrNull() ?: return
-        val boot = currentBootCount()
-        val loaded = HashMap<String, IconVerifyStatus>()
-        val keys = cache.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = cache.optString(k, "")
-            val parts = v.split(':')
-            if (parts.size == 5 && parts[1].toIntOrNull() == boot && parts[3].toIntOrNull() == BuildConfig.BUNDLED_MODULE_VERSION) {
-                runCatching { IconVerifyStatus.valueOf(parts[4]) }.getOrNull()?.let { loaded[k] = it }
-            }
-        }
-        iconVerifications = loaded
     }
 
     private fun updateUpdateState() {
@@ -725,7 +588,6 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             if (any) {
                 log(ActivityKind.ICON_CHANGED, item)
                 watchOverlay()
-                if (iconHealth == IconHealth.UNKNOWN) runIconProbe()
             }
         }
     }

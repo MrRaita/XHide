@@ -78,8 +78,6 @@ enum class IconHealth {
     UNKNOWN,
 }
 
-enum class IconVerifyStatus { NONE, VERIFIED, MISMATCH, SKIPPED }
-
 data class IconProbeInfo(
     val state: String,
     val cause: String,
@@ -87,6 +85,8 @@ data class IconProbeInfo(
     val boot: Int,
     val enforcing: Boolean,
     val detail: String,
+    val markerPresent: Boolean = false,
+    val markerVersion: Int = 0,
 )
 
 enum class UpdateState { UNKNOWN, CURRENT, APPLYING, FAILED, RESTART_NEEDED }

@@ -40,10 +40,6 @@ class HookClient(private val ctx: Context) {
 
     fun status(): JSONObject? = json("status")
 
-    fun probe(hold: Boolean = false): JSONObject? = json(if (hold) "probe.hold" else "probe")
-
-    fun probeClear(): JSONObject? = json("probe.clear")
-
     fun log(): List<String> = try {
         val a = json("log")?.optJSONArray("lines")
         if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }

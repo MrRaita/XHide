@@ -36,16 +36,6 @@ internal object Ipc {
         when {
             cmd == "ping" -> reply(param, ping())
             cmd == "status" -> reply(param, status())
-            cmd == "probe" || cmd == "probe.hold" -> {
-                val ctx = Runtime.contextOf(impl)
-                val uid = user?.let { userIdOf(it, Runtime.be()) } ?: 0
-                if (ctx != null) Coordinator.runIconProbe(ctx, uid, hold = cmd == "probe.hold")
-                reply(param, status())
-            }
-            cmd == "probe.clear" -> {
-                Runtime.contextOf(impl)?.let { Coordinator.clearIconProbe(it) }
-                reply(param, status())
-            }
             cmd == "log" -> reply(param, JSONObject().put("lines", HealthLog.logJson(120)).toString())
             cmd == "reload" -> {
                 StateStore.load()
@@ -117,7 +107,9 @@ internal object Ipc {
                     .put("ts", p.ts)
                     .put("boot", p.boot)
                     .put("enforcing", p.enforcing)
-                    .put("detail", p.detail),
+                    .put("detail", p.detail)
+                    .put("marker", p.markerPresent)
+                    .put("markerVersion", p.markerVersion),
             )
         }
         put("events", HealthLog.eventCount)
