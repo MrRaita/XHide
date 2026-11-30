@@ -471,8 +471,23 @@ private fun MainShell(
     // The Apps header carries the search field and filters; they stay put, only the title block narrows.
     var toolbarPx by remember { mutableIntStateOf(0) }
     val pagePosition = remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } }
-    val appsProximity = remember(pagerState) {
-        { (1f - kotlin.math.abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - MainTab.APPS.ordinal)).coerceIn(0f, 1f) }
+    // The Apps toolbar only grows / shrinks for moves that start or end on the Apps tab. Home <-> Settings passes
+    // over the Apps page but never shows it, so the toolbar stays folded for the whole trip.
+    val appsProximity = remember(pagerState, tab) {
+        {
+            val from = pagerState.settledPage
+            val to = if (backActive) MainTab.HOME.ordinal else tab.ordinal
+            val apps = MainTab.APPS.ordinal
+            if (from == to) {
+                if (from == apps) 1f else 0f
+            } else if (from != apps && to != apps) {
+                0f
+            } else {
+                val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                val progress = (kotlin.math.abs(pos - from) / kotlin.math.abs((to - from).toFloat())).coerceIn(0f, 1f)
+                if (to == apps) progress else 1f - progress
+            }
+        }
     }
     val tabTitles = MainTab.entries.map { stringResource(it.titleRes) }
     val flightHub = dev.hfw.ui.components.LocalIconFlight.current

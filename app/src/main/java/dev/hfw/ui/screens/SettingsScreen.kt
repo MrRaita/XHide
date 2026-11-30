@@ -766,10 +766,13 @@ private fun PickerSheet(
         Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(14.dp))
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) { content() }
+            // The sheet is its own block: settings-group segment corners must not leak into it.
+            CompositionLocalProvider(LocalSegments provides null) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) { content() }
+            }
             Spacer(Modifier.height(16.dp))
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 androidx.compose.material3.OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
@@ -903,7 +906,7 @@ private fun AppIconRow(vm: HfwViewModel) {
                         label = preset.label(),
                         onClick = { selectedPreset = preset },
                         trailing = {
-                            if (selectedPreset == preset) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            if (selectedPreset == preset) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
                         },
                         preview = { HfwIconPreview(if (selectedNoBg) 0x00000000 else preset.bg, preset.outline, preset.fill, 40) },
                     )
@@ -931,10 +934,13 @@ private fun IconChoiceRow(
     trailing: @Composable () -> Unit,
     preview: @Composable () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        // selected: the normal row color with a light wash of the primary color (never a heavy dark fill)
+        color = if (selected) androidx.compose.ui.graphics.lerp(cs.surfaceContainerHigh, cs.primary, 0.14f) else cs.surfaceContainerHigh,
+        contentColor = cs.onSurface,
         modifier = Modifier.fillMaxWidth().semantics { semanticsSelected = selected },
     ) {
         androidx.compose.foundation.layout.Row(
@@ -969,14 +975,15 @@ private fun CustomAppIconSheet(vm: HfwViewModel, transparentBg: Boolean, onDismi
         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             HfwIconPreview(effectiveBg, outline, fill, 72)
         }
-        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(R.string.icon_custom_bg, R.string.icon_custom_outline, R.string.icon_custom_text).forEachIndexed { idx, res ->
-                androidx.compose.material3.FilterChip(
+        val slotLabels = listOf(R.string.icon_custom_bg, R.string.icon_custom_outline, R.string.icon_custom_text)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            slotLabels.forEachIndexed { idx, res ->
+                SegmentedButton(
                     selected = slot == idx,
                     onClick = { slot = idx },
-                    label = { Text(stringResource(res), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.weight(1f),
-                )
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = slotLabels.size),
+                    icon = {}, // no check mark: keeps the label exactly centered
+                ) { Text(stringResource(res), maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
         }
         if (slot == 0 && transparentBg) {
