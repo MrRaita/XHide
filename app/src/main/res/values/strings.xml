@@ -293,4 +293,7 @@
     <string name="icon_test_state_working">working</string>
     <string name="icon_test_state_failed">failed</string>
     <string name="icon_test_state_unknown">not tested</string>
+    <string name="icon_health_update_available">Update available (v%1$d to v%2$d). Tap to update</string>
+    <string name="home_module_update">SELinux module update available</string>
+    <string name="home_update_module">Update SELinux module</string>
 </resources>

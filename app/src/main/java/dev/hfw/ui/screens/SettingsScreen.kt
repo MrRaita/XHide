@@ -289,25 +289,29 @@ fun SettingsScreen(
                         } else {
                             stringResource(R.string.icon_test_state_unknown)
                         }
-                        val sub = when (vm.iconHealth) {
-                            IconHealth.WORKING -> stringResource(R.string.icon_health_working, testedTime)
-                            IconHealth.MODULE_MISSING -> stringResource(R.string.icon_health_missing)
-                            IconHealth.REBOOT_NEEDED -> stringResource(R.string.icon_health_reboot)
-                            IconHealth.INSTALLED_INEFFECTIVE -> stringResource(R.string.icon_health_ineffective)
-                            IconHealth.FAILED_OTHER -> stringResource(R.string.icon_health_failed, probe?.detail?.ifEmpty { null } ?: "error")
-                            IconHealth.UNKNOWN, IconHealth.UNSUPPORTED -> stringResource(R.string.icon_health_unknown)
+                        val sub = when {
+                            vm.moduleUpdateAvailable -> stringResource(
+                                R.string.icon_health_update_available,
+                                probe?.markerVersion ?: 0,
+                                BuildConfig.BUNDLED_MODULE_VERSION,
+                            )
+                            vm.iconHealth == IconHealth.WORKING -> stringResource(R.string.icon_health_working, testedTime)
+                            vm.iconHealth == IconHealth.MODULE_MISSING -> stringResource(R.string.icon_health_missing)
+                            vm.iconHealth == IconHealth.REBOOT_NEEDED -> stringResource(R.string.icon_health_reboot)
+                            vm.iconHealth == IconHealth.INSTALLED_INEFFECTIVE -> stringResource(R.string.icon_health_ineffective)
+                            vm.iconHealth == IconHealth.FAILED_OTHER -> stringResource(R.string.icon_health_failed, probe?.detail?.ifEmpty { null } ?: "error")
+                            else -> stringResource(R.string.icon_health_unknown)
                         }
                         InfoRow(
                             icon = Icons.Rounded.Security,
                             title = stringResource(R.string.status_selinux),
                             subtitle = sub,
-                            ok = vm.iconHealth == IconHealth.WORKING,
+                            ok = vm.iconHealth == IconHealth.WORKING && !vm.moduleUpdateAvailable,
                             onClick = {
-                                when (vm.iconHealth) {
-                                    IconHealth.MODULE_MISSING -> onShowModule()
-                                    IconHealth.REBOOT_NEEDED -> showRebootInfo = true
-                                    IconHealth.WORKING, IconHealth.INSTALLED_INEFFECTIVE, IconHealth.FAILED_OTHER, IconHealth.UNKNOWN -> showIconDetails = true
-                                    IconHealth.UNSUPPORTED -> Unit
+                                when {
+                                    vm.moduleUpdateAvailable || vm.iconHealth == IconHealth.MODULE_MISSING -> onShowModule()
+                                    vm.iconHealth == IconHealth.REBOOT_NEEDED -> showRebootInfo = true
+                                    vm.iconHealth != IconHealth.UNSUPPORTED -> showIconDetails = true
                                 }
                             },
                         )

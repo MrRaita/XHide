@@ -81,6 +81,9 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var pending by mutableStateOf(0); private set
     var iconHealth by mutableStateOf(if (Caps.icon) IconHealth.UNKNOWN else IconHealth.UNSUPPORTED); private set
     var iconProbe by mutableStateOf<IconProbeInfo?>(null); private set
+    val moduleUpdateAvailable: Boolean
+        get() = Caps.icon && link == Syncer.Link.ONLINE &&
+            iconProbe?.let { it.markerPresent && it.markerVersion in 1 until BuildConfig.BUNDLED_MODULE_VERSION } == true
     var updateState by mutableStateOf(UpdateState.UNKNOWN); private set
     private var mismatchSinceMs = 0L
     private var mismatchTimeoutJob: Job? = null

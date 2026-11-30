@@ -222,6 +222,19 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
                         onClick = onShowModule,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     ) { Text(stringResource(R.string.home_install_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                } else if (vm.moduleUpdateAvailable) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_module_update),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FilledTonalButton(
+                        onClick = onShowModule,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    ) { Text(stringResource(R.string.home_update_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
                 }
                 if (vm.pending > 0) {
                     Spacer(Modifier.height(8.dp))
