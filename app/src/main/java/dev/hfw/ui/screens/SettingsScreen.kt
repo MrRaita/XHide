@@ -112,6 +112,7 @@ fun SettingsScreen(
     vm: HfwViewModel,
     listState: LazyListState,
     onShowModule: () -> Unit,
+    onExportModule: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -278,7 +279,7 @@ fun SettingsScreen(
             // ---- scope ----
             item(key = "scope") {
                 val showUpdate = vm.updateState != UpdateState.UNKNOWN
-                Group(R.string.group_scope, (if (Caps.icon) 3 else 2) + (if (showUpdate) 1 else 0)) {
+                Group(R.string.group_scope, (if (Caps.icon) 4 else 2) + (if (showUpdate) 1 else 0)) {
                     if (showUpdate) UpdateStatusRow(vm.updateState)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_system_name), stringResource(R.string.scope_system_sub), true)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_android_name), stringResource(R.string.scope_android_sub), true)
@@ -290,6 +291,7 @@ fun SettingsScreen(
                             stringResource(R.string.icon_test_state_unknown)
                         }
                         val sub = when {
+                            vm.moduleRebootPending -> stringResource(R.string.icon_health_update_reboot)
                             vm.moduleUpdateAvailable -> stringResource(
                                 R.string.icon_health_update_available,
                                 vm.activeSepolicyVersion,
@@ -306,14 +308,23 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Security,
                             title = stringResource(R.string.status_selinux),
                             subtitle = sub,
-                            ok = vm.iconHealth == IconHealth.WORKING && !vm.moduleUpdateAvailable,
+                            ok = vm.iconHealth == IconHealth.WORKING && !vm.moduleUpdateAvailable && !vm.moduleRebootPending,
                             onClick = {
                                 when {
+                                    vm.moduleRebootPending -> showRebootInfo = true
                                     vm.moduleUpdateAvailable || vm.iconHealth == IconHealth.MODULE_MISSING -> onShowModule()
                                     vm.iconHealth == IconHealth.REBOOT_NEEDED -> showRebootInfo = true
                                     vm.iconHealth != IconHealth.UNSUPPORTED -> showIconDetails = true
                                 }
                             },
+                        )
+                        // always available, so the module can be installed, reinstalled or shared whatever the status says
+                        InfoRow(
+                            icon = Icons.Rounded.Download,
+                            title = stringResource(R.string.module_export_title),
+                            subtitle = stringResource(R.string.module_export_sub, BuildConfig.BUNDLED_MODULE_VERSION),
+                            ok = false,
+                            onClick = onExportModule,
                         )
                     }
                 }
@@ -393,7 +404,7 @@ fun SettingsScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showRebootInfo = false },
             title = { Text(stringResource(R.string.status_selinux)) },
-            text = { Text(stringResource(R.string.icon_details_reboot_msg)) },
+            text = { Text(stringResource(if (vm.moduleRebootPending) R.string.icon_details_update_reboot_msg else R.string.icon_details_reboot_msg)) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { showRebootInfo = false }) {
                     Text(stringResource(android.R.string.ok))

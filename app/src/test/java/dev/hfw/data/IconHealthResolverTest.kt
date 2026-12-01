@@ -42,4 +42,17 @@ class IconHealthResolverTest {
         assertEquals(IconHealth.FAILED_OTHER, resolve(probe("failed", "other")))
         assertEquals(IconHealth.FAILED_OTHER, resolve(probe("blocked", "other", marker = true)))
     }
+
+    @Test fun updateInstalledThisBootWaitsForReboot() {
+        assertEquals(true, IconHealthResolver.moduleRebootPending(pendingVersion = 3, activeVersion = 2))
+        // an old module wrote no marker at boot (active 0): its update also needs the reboot
+        assertEquals(true, IconHealthResolver.moduleRebootPending(pendingVersion = 3, activeVersion = 0))
+    }
+
+    @Test fun noPendingInstallMeansNoRebootHint() {
+        assertEquals(false, IconHealthResolver.moduleRebootPending(pendingVersion = 0, activeVersion = 3))
+        // the same version reinstalled changes nothing the running boot does not already have
+        assertEquals(false, IconHealthResolver.moduleRebootPending(pendingVersion = 3, activeVersion = 3))
+        assertEquals(false, IconHealthResolver.moduleRebootPending(pendingVersion = 2, activeVersion = 3))
+    }
 }

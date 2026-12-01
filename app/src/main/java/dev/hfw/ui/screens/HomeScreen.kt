@@ -229,6 +229,14 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
                         onClick = onShowModule,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     ) { Text(stringResource(R.string.home_install_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                } else if (vm.moduleRebootPending) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_module_reboot),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
                 } else if (vm.moduleUpdateAvailable) {
                     Spacer(Modifier.height(6.dp))
                     Text(

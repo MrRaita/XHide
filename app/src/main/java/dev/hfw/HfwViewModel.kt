@@ -198,6 +198,11 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
+    /** An installed module update waits for a reboot. A first install that is still blocked has its own state, [IconHealth.REBOOT_NEEDED]. */
+    val moduleRebootPending: Boolean
+        get() = Caps.icon && link == Syncer.Link.ONLINE && iconHealth != IconHealth.REBOOT_NEEDED &&
+            IconHealthResolver.moduleRebootPending(sepolicyPendingVersion, activeSepolicyVersion)
+
     private fun updateIconHealth() {
         iconHealth = IconHealthResolver.resolve(
             supported = Caps.icon,

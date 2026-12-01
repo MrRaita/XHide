@@ -288,12 +288,17 @@
     <string name="icon_banner_setup">Set up</string>
     <string name="icon_details_copy">Copy details</string>
     <string name="icon_details_title">Icon support details</string>
-    <string name="icon_details_reboot_msg">The SELinux rule module installation was started. Reboot your device to load the SELinux rule and activate custom icons.</string>
+    <string name="icon_details_reboot_msg">The SELinux rule module is installed. Reboot your device to load the SELinux rule and activate custom icons.</string>
     <string name="icon_details_copied">Details copied</string>
     <string name="icon_test_state_working">working</string>
     <string name="icon_test_state_failed">failed</string>
     <string name="icon_test_state_unknown">not tested</string>
     <string name="icon_health_update_available">Update available (v%1$d to v%2$d). Tap to update</string>
     <string name="home_module_update">SELinux module update available</string>
+    <string name="home_module_reboot">Reboot to finish the module update</string>
+    <string name="icon_health_update_reboot">Update installed. Reboot to apply</string>
+    <string name="icon_details_update_reboot_msg">The SELinux module update is installed. Reboot your device to apply it.</string>
+    <string name="module_export_title">Export SELinux module</string>
+    <string name="module_export_sub">Save the module file (v%1$d) to install it from your root manager</string>
     <string name="home_update_module">Update SELinux module</string>
 </resources>
