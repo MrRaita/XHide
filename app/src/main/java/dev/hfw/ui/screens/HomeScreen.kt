@@ -127,7 +127,7 @@ fun HomeScreen(
 private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Unit, onOpenSettings: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val online = vm.link == Syncer.Link.ONLINE
-    val good = online && vm.hooksProblems == 0 && !vm.restartNeeded
+    val good = online && vm.hooksProblems == 0 && !vm.restartNeeded && !vm.hookRemoved
     // true = working, false = needs attention, null = still checking
     val state: Boolean? = if (vm.link == Syncer.Link.UNKNOWN) null else good
 
@@ -144,6 +144,7 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
     val dot by animateColorAsState(dotTarget, spec, label = "statusDot")
 
     val title = when {
+        vm.hookRemoved -> R.string.hero_removed
         vm.link == Syncer.Link.UNKNOWN -> R.string.hero_checking
         vm.link == Syncer.Link.REJECTED -> R.string.hero_rejected
         vm.link != Syncer.Link.ONLINE -> R.string.hero_offline
@@ -153,6 +154,7 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active
     }
     val sub = when {
+        vm.hookRemoved -> R.string.hero_removed_sub
         vm.link == Syncer.Link.UNKNOWN -> R.string.hero_checking_sub
         vm.link == Syncer.Link.REJECTED -> R.string.hero_rejected_sub
         vm.link != Syncer.Link.ONLINE -> R.string.hero_offline_sub

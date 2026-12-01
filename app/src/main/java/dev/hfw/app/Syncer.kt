@@ -1,6 +1,8 @@
 package dev.hfw.app
 
 import dev.hfw.data.IconProbeInfo
+import dev.hfw.data.RemoveFailure
+import dev.hfw.data.RemoveState
 import dev.hfw.state.AppRule
 import dev.hfw.state.Limits
 import dev.hfw.state.Request
@@ -103,6 +105,23 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
         val fin = client.ping()
         if (fin != null && fin.hash == store.hash() && store.pendingCount == 0) store.markSynced()
         refreshOverlaysLocked()
+    }
+
+    /**
+     * "Remove module": the hook undoes everything and deletes its data, then the app's own copy is cleared to the same
+     * neutral state. Holds the sync lock so no queued edit can be pushed back in between.
+     */
+    suspend fun removeModule(): RemoveState = mutex.withLock {
+        when (val reply = client.uninstall()) {
+            null -> RemoveState.Failed(RemoveFailure.UNREACHABLE)
+            HookClient.RemoveReply.Refused -> RemoveState.Failed(RemoveFailure.REFUSED)
+            is HookClient.RemoveReply.Report -> {
+                val cleared = store.wipeLocal()
+                client.ping()?.let { _ping.value = it }
+                refreshOverlaysLocked()
+                RemoveState.Done(reply.report, cleared)
+            }
+        }
     }
 
     private fun refreshOverlaysLocked() {

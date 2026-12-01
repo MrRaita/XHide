@@ -11,6 +11,7 @@ import dev.hfw.state.Overlay
 import dev.hfw.state.Reducer
 import dev.hfw.state.StateCodec
 import dev.hfw.state.StateData
+import dev.hfw.state.neutralState
 import java.io.File
 
 /**
@@ -43,6 +44,14 @@ internal object StateStore {
     @Volatile
     private var loaded = false
 
+    /**
+     * Set once the module was removed from the manager: the files are gone and nothing may write them again until the
+     * next boot (the hook keeps running in memory with the neutral state until then).
+     */
+    @Volatile
+    var wiped: Boolean = false
+        private set
+
     private val writeLock = Any()
 
     private fun stateFile() = File(dir, "state")
@@ -50,6 +59,7 @@ internal object StateStore {
 
     /** Synchronous: called while the hooks are installed, so no hook ever runs against an empty default. */
     fun load(): StateData = synchronized(writeLock) {
+        if (wiped) return snapshot // a reload must not bring the defaults (hiding on) back after a removal
         val now = System.currentTimeMillis()
         var data: StateData? = null
         var from = "default"
@@ -137,7 +147,28 @@ internal object StateStore {
         return update(ops)
     }
 
-    private fun persist(data: StateData): Boolean = try {
+    /** Removal, step 1: publish the neutral state through the normal update path (overlays are unregistered, launchers are told). */
+    fun neutralize(): Update? = update(listOf(Op.Replace(neutralState())))
+
+    /**
+     * Removal, last step: deletes everything this module keeps in its directory except the SELinux module's own markers,
+     * and stops all further writes. Returns (deleted, left).
+     */
+    fun wipeFiles(): Pair<Int, Int> = synchronized(writeLock) {
+        wiped = true
+        var deleted = 0
+        var left = 0
+        fun del(f: File) { if (f.delete()) deleted++ else if (f.exists()) left++ }
+        val keep = setOf("sepolicy_ready", "sepolicy_installed")
+        File(dir).listFiles()?.forEach { f ->
+            if (f.name in keep) return@forEach
+            if (f.isDirectory) f.listFiles()?.forEach { del(it) }
+            del(f)
+        }
+        deleted to left
+    }
+
+    private fun persist(data: StateData): Boolean = if (wiped) true else try {
         val d = File(dir)
         d.mkdirs()
         d.setExecutable(true, false)

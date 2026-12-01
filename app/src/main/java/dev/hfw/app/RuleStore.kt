@@ -3,12 +3,14 @@ package dev.hfw.app
 import dev.hfw.data.DurableFiles
 import dev.hfw.state.AppRule
 import dev.hfw.state.Canonical
+import dev.hfw.state.Limits
 import dev.hfw.state.Op
 import dev.hfw.state.OpCodec
 import dev.hfw.state.PendingQueue
 import dev.hfw.state.Reducer
 import dev.hfw.state.StateCodec
 import dev.hfw.state.StateData
+import dev.hfw.state.neutralState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -147,6 +149,20 @@ class RuleStore(private val dir: File) {
         _changes.value++
     }
 
+    /**
+     * Removal: forgets every rule, queued edit and icon. The store ends in the same neutral state the hook was left in,
+     * so both sides agree and nothing is pushed back to the hook afterwards.
+     */
+    fun wipeLocal(): Boolean = synchronized(lock) {
+        val next = neutralState()
+        if (!persist(next, emptyList())) return false
+        state = next
+        queue = emptyList()
+        iconsDir().listFiles()?.forEach { runCatching { it.delete() } }
+        _changes.value++
+        true
+    }
+
     fun markSynced() {
         if (everSynced) return
         try { syncedFile().writeText("1") } catch (_: Throwable) {}
@@ -159,9 +175,13 @@ class RuleStore(private val dir: File) {
 
     fun fullReplace(): Op.Replace = Op.Replace(state)
 
+    /** Rules and active icon PNGs for backup export. [oversized] counts active icons that were too big to read (the export must fail, not drop them). */
+    class BackupSnapshot(val state: StateData, val icons: Map<String, ByteArray>, val oversized: Int)
+
     /** Consistent snapshot of rules and active icon PNGs for backup export. */
-    fun exportSnapshot(): Pair<StateData, Map<String, ByteArray>> = synchronized(lock) {
+    fun exportSnapshot(): BackupSnapshot = synchronized(lock) {
         val snap = state
+        var oversized = 0
         val out = LinkedHashMap<String, ByteArray>()
         iconsDir().listFiles()?.forEach { f ->
             if (!f.isFile || !f.name.endsWith(".png")) return@forEach
@@ -173,16 +193,22 @@ class RuleStore(private val dir: File) {
             } else {
                 (snap.apps[base]?.iconRev ?: 0L) > 0L
             }
-            if (active && f.length() <= 2_000_000) {
-                runCatching { out[f.name] = f.readBytes() }
-            }
+            if (!active) return@forEach
+            if (f.length() > Limits.MAX_ICON_BYTES) { oversized++; return@forEach }
+            runCatching { out[f.name] = f.readBytes() }
         }
-        snap to out
+        BackupSnapshot(snap, out, oversized)
     }
 
-    /** Restores a validated backup, writes its icons, and queues a full Replace for system_server. */
-    fun restoreBackup(imported: StateData, icons: Map<String, ByteArray>): Boolean = synchronized(lock) {
+    /**
+     * Restores a validated backup, writes its icons, and queues a full Replace for system_server.
+     * Returns how many icon rules had to be dropped because the file held no usable icon for them, or null when nothing could be written.
+     */
+    fun restoreBackup(imported: StateData, icons: Map<String, ByteArray>): Int? = synchronized(lock) {
         val base = local(imported)
+        var dropped = 0
+        for ((pkg, rule) in base.apps) if (rule.iconRev > 0L && "$pkg.png" !in icons) dropped++
+        for ((uid, byPkg) in base.icons) for ((pkg, rule) in byPkg) if (rule.iconRev > 0L && "${uid}_$pkg.png" !in icons) dropped++
         val cleanApps = base.apps.mapValues { (pkg, rule) ->
             if (rule.iconRev > 0L && "$pkg.png" !in icons) rule.copy(iconRev = 0L) else rule
         }.filterValues { it.label != null || it.iconRev > 0L }
@@ -201,16 +227,16 @@ class RuleStore(private val dir: File) {
         for ((name, bytes) in icons) {
             if (!isReferencedIconFile(name, next)) continue
             val f = File(iconsDir(), name)
-            previous[f] = try { if (f.isFile) f.readBytes() else null } catch (_: Throwable) { rollback(); return false }
-            try { DurableFiles.writeAtomically(f.path, bytes) } catch (_: Throwable) { rollback(); return false }
+            previous[f] = try { if (f.isFile) f.readBytes() else null } catch (_: Throwable) { rollback(); return null }
+            try { DurableFiles.writeAtomically(f.path, bytes) } catch (_: Throwable) { rollback(); return null }
         }
         val q = listOf(Op.Replace(next))
-        if (!persist(next, q)) { rollback(); return false }
+        if (!persist(next, q)) { rollback(); return null }
         state = next
         queue = q
         cleanupIcons(next)
         _changes.value++
-        true
+        dropped
     }
 
     private fun isReferencedIconFile(fileName: String, s: StateData): Boolean {

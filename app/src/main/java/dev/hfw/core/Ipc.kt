@@ -13,7 +13,7 @@ import org.json.JSONObject
 /**
  * Manager -> system_server commands. One prefix, carried in the package-name argument of getLauncherActivities:
  *
- *   ping | status | log | reload | state.get | state.update:<json> | all_users
+ *   ping | status | log | reload | state.get | state.update:<json> | uninstall | all_users
  *
  * Every command except all_users answers with the manager's own launcher activity whose ApplicationInfo.metaData
  * holds the JSON reply. An empty list means "rejected or unreachable". Protocol changes are additive only.
@@ -41,6 +41,7 @@ internal object Ipc {
                 StateStore.load()
                 reply(param, ping())
             }
+            cmd == "uninstall" -> reply(param, Coordinator.wipeAll(impl, user).toString())
             cmd == "state.get" -> {
                 val text = StateCodec.encodeText(StateStore.snapshot)
                 reply(param, if (text.length <= Limits.MAX_REPLY_CHARS) text else JSONObject().put("error", "too_large").toString())
@@ -55,6 +56,11 @@ internal object Ipc {
     }
 
     private fun update(param: HookParam, payload: String, user: UserHandle?) {
+        if (StateStore.wiped) {
+            HealthLog.event("update rejected: the module was removed, reboot to finish")
+            reject(param)
+            return
+        }
         val req = OpCodec.decode(payload)
         if (req == null) {
             HealthLog.event("update rejected: invalid or oversized payload")
@@ -89,6 +95,7 @@ internal object Ipc {
         put("hash", StateStore.hash())
         put("health", HealthLog.hooksJson())
         put("loadedAt", HealthLog.loadedAt)
+        put("removed", StateStore.wiped)
     }.toString()
 
     private fun status(): String = JSONObject(ping()).apply {

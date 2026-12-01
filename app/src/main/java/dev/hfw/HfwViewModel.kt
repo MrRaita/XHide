@@ -8,7 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hfw.app.AppCatalog
+import dev.hfw.data.RemoveState
 import dev.hfw.app.BackupManager
+import dev.hfw.app.ExportFailure
+import dev.hfw.app.ExportResult
+import dev.hfw.app.ImportFailure
+import dev.hfw.app.ImportResult
 import dev.hfw.app.Services
 import dev.hfw.app.Syncer
 import dev.hfw.app.IconCodec
@@ -78,6 +83,9 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var hooksOk by mutableStateOf(0); private set
     /** Epoch ms when the module's hooks were installed in this boot's system_server; 0 when unknown or unreachable. */
     var hookLoadedAt by mutableStateOf(0L); private set
+    /** The module was removed from here: the hook is still loaded but inert until the next boot. */
+    var hookRemoved by mutableStateOf(false); private set
+    var removeState by mutableStateOf<RemoveState>(RemoveState.Idle); private set
     var hooksProblems by mutableStateOf(0); private set
     var overlayBlocked by mutableStateOf(false); private set
     private var overlayLast = 0
@@ -184,6 +192,7 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
                 hookVersion = p?.hook ?: 0
                 hooksOk = p?.health?.optInt("ok") ?: 0
                 hookLoadedAt = p?.loadedAt ?: 0L
+                hookRemoved = p?.removed ?: false
                 hooksProblems = p?.health?.optInt("failed") ?: 0 // "missing" optional hooks simply do not exist on this Android version
                 updateUpdateState()
             }
@@ -715,33 +724,62 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestSync() = syncer.syncAsync()
 
+    /** Settings -> Remove module. The result is shown by the UI as a written list of what is left to do by hand. */
+    fun removeModule() {
+        if (removeState == RemoveState.Running) return
+        removeState = RemoveState.Running
+        viewModelScope.launch {
+            removeState = withContext(Dispatchers.IO) { syncer.removeModule() }
+        }
+    }
+
+    fun dismissRemoveResult() {
+        if (removeState != RemoveState.Running) removeState = RemoveState.Idle
+    }
+
     fun exportBackup(uri: Uri, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 // The picked document can vanish or lose its permission: treat that as a failed export, not a crash.
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use {
-                        BackupManager.exportZip(store, it)
-                    } ?: false
-                }.getOrDefault(false)
+                        BackupManager.exportZip(store, it, BuildConfig.VERSION_NAME)
+                    } ?: ExportResult(ExportFailure.IO)
+                }.getOrDefault(ExportResult(ExportFailure.IO))
             }
-            _messages.tryEmit(if (ok) R.string.msg_backup_exported else R.string.msg_backup_export_failed)
-            onDone(ok)
+            _messages.tryEmit(
+                when (result.failure) {
+                    null -> R.string.msg_backup_exported
+                    ExportFailure.TOO_MANY_ENTRIES -> R.string.msg_backup_export_too_many
+                    ExportFailure.TOO_LARGE -> R.string.msg_backup_export_too_large
+                    ExportFailure.ICON_TOO_LARGE -> R.string.msg_backup_export_icon
+                    ExportFailure.IO -> R.string.msg_backup_export_failed
+                },
+            )
+            onDone(result.ok)
         }
     }
 
     fun importBackup(uri: Uri, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use {
                         BackupManager.importZip(store, it)
-                    } ?: false
-                }.getOrDefault(false)
+                    } ?: ImportResult(ImportFailure.NOT_A_BACKUP)
+                }.getOrDefault(ImportResult(ImportFailure.NOT_A_BACKUP))
             }
-            if (ok) refresh()
-            _messages.tryEmit(if (ok) R.string.msg_backup_imported else R.string.msg_backup_import_failed)
-            onDone(ok)
+            if (result.ok) refresh()
+            _messages.tryEmit(
+                when (result.failure) {
+                    null -> if (result.droppedIcons > 0) R.string.msg_backup_imported_partial else R.string.msg_backup_imported
+                    ImportFailure.NOT_A_BACKUP -> R.string.msg_backup_import_failed
+                    ImportFailure.NEWER_VERSION -> R.string.msg_backup_import_newer
+                    ImportFailure.TOO_LARGE -> R.string.msg_backup_import_large
+                    ImportFailure.WRITE_FAILED -> R.string.msg_backup_import_write
+                },
+            )
+            onDone(result.ok)
         }
     }
 

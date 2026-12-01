@@ -140,6 +140,96 @@ fun SettingsScreen(
             },
         )
     }
+    // 0 = closed, 1 = what will be removed, 2 = last confirmation
+    var removeStep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(0) }
+    if (removeStep == 1) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removeStep = 0 },
+            title = { Text(stringResource(R.string.remove_confirm_title)) },
+            text = { Text(stringResource(R.string.remove_confirm_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 2 }) { Text(stringResource(R.string.remove_continue)) }
+            },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        removeStep = 0
+                        exportLauncher.launch("${dev.hfw.Identity.APP_NAME}-backup.zip")
+                    }) { Text(stringResource(R.string.remove_backup_first)) }
+                    androidx.compose.material3.TextButton(onClick = { removeStep = 0 }) { Text(stringResource(R.string.protected_cancel)) }
+                }
+            },
+        )
+    }
+    if (removeStep == 2) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removeStep = 0 },
+            title = { Text(stringResource(R.string.remove_last_title)) },
+            text = { Text(stringResource(R.string.remove_last_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 0; vm.removeModule() }) {
+                    Text(stringResource(R.string.remove_now), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 0 }) { Text(stringResource(R.string.protected_cancel)) }
+            },
+        )
+    }
+    when (val rs = vm.removeState) {
+        dev.hfw.data.RemoveState.Idle -> Unit
+        dev.hfw.data.RemoveState.Running -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.remove_running_title)) },
+            text = {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(stringResource(R.string.remove_running_body))
+                }
+            },
+            confirmButton = {},
+        )
+        is dev.hfw.data.RemoveState.Failed -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissRemoveResult() },
+            title = { Text(stringResource(R.string.remove_failed_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        when (rs.reason) {
+                            dev.hfw.data.RemoveFailure.UNREACHABLE -> R.string.remove_failed_unreachable
+                            dev.hfw.data.RemoveFailure.REFUSED -> R.string.remove_failed_refused
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissRemoveResult() }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+        is dev.hfw.data.RemoveState.Done -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissRemoveResult() },
+            title = { Text(stringResource(if (rs.report.clean) R.string.remove_done_title else R.string.remove_done_title_problems)) },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text(stringResource(R.string.remove_done_summary, rs.report.overlaysRemoved, rs.report.filesDeleted))
+                    if (!rs.report.settled) Text(stringResource(R.string.remove_problem_unsettled), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (rs.report.overlaysLeft > 0) Text(stringResource(R.string.remove_problem_overlays, rs.report.overlaysLeft), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (!rs.report.overlaysListed) Text(stringResource(R.string.remove_problem_unlisted), modifier = Modifier.padding(top = 8.dp))
+                    if (rs.report.filesLeft > 0) Text(stringResource(R.string.remove_problem_files, rs.report.filesLeft), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (!rs.localCleared) Text(stringResource(R.string.remove_problem_local), modifier = Modifier.padding(top = 8.dp))
+                    Text(stringResource(R.string.remove_steps_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+                    Text(stringResource(R.string.remove_step_1), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_step_2), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_step_3), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_steps_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissRemoveResult() }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+    }
     var showLog by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showLog) dev.hfw.ui.components.LogSheet(vm.logLines, vm.logLoading, onRefresh = { vm.loadLog() }, onDismiss = { showLog = false })
     run {
@@ -335,6 +425,7 @@ fun SettingsScreen(
                 Group(R.string.group_diag, 3) {
                     val loaded = vm.hookLoadedAt
                     val hookSub = when {
+                        vm.hookRemoved -> stringResource(R.string.hook_row_removed)
                         vm.link == dev.hfw.app.Syncer.Link.UNKNOWN -> stringResource(R.string.hook_row_checking)
                         vm.link != dev.hfw.app.Syncer.Link.ONLINE -> stringResource(R.string.hook_row_offline)
                         loaded > 0L -> stringResource(
@@ -348,7 +439,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Bolt,
                         title = stringResource(R.string.hook_row_title),
                         subtitle = hookSub,
-                        ok = vm.link == dev.hfw.app.Syncer.Link.ONLINE && vm.hooksProblems == 0,
+                        ok = vm.link == dev.hfw.app.Syncer.Link.ONLINE && vm.hooksProblems == 0 && !vm.hookRemoved,
                         onClick = { vm.refresh() },
                     )
                     InfoRow(
@@ -386,6 +477,19 @@ fun SettingsScreen(
                         ok = true,
                         onClick = { confirmImport = true },
                         chevron = true,
+                    )
+                }
+            }
+
+            // ---- remove module ----
+            item(key = "remove") {
+                Group(R.string.group_remove, 1) {
+                    DangerRow(
+                        icon = Icons.Rounded.Warning,
+                        title = stringResource(R.string.remove_title),
+                        subtitle = stringResource(if (vm.hookRemoved) R.string.remove_sub_done else R.string.remove_sub),
+                        enabled = vm.link == dev.hfw.app.Syncer.Link.ONLINE && !vm.hookRemoved,
+                        onClick = { removeStep = 1 },
                     )
                 }
             }
@@ -625,6 +729,27 @@ private fun InfoRow(
                     tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
+        )
+    }
+}
+
+/** Like [InfoRow], but the title is in the error colour and the trailing icon is a warning: the one action here that deletes things. */
+@Composable
+private fun DangerRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    RowCard(onClick = if (enabled) onClick else null) {
+        SettingItem(
+            leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 1f else 0.4f)) },
+            headlineContent = {
+                Text(title, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 1f else 0.4f))
+            },
+            supportingContent = { Text(subtitle) },
+            trailingContent = {},
         )
     }
 }

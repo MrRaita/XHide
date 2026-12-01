@@ -1,11 +1,14 @@
 package dev.hfw.core
 
 import android.content.Context
+import android.os.Binder
 import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import dev.hfw.state.HideScope
+import org.json.JSONObject
 import dev.hfw.state.Overlay
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -56,7 +59,7 @@ internal object Coordinator {
      * Cheap to call repeatedly: it returns at once when a result exists or an attempt is already scheduled.
      */
     fun ensureBootProbeAsync(ctx: Context) {
-        if (Build.VERSION.SDK_INT < 34) return
+        if (Build.VERSION.SDK_INT < 34 || StateStore.wiped) return
         if (bootProbeDone.get() || lastProbe?.state == "ok") return
         if (!bootProbeScheduled.compareAndSet(false, true)) return
         probeScheduler.execute { bootProbeAttempt(ctx, 0) }
@@ -237,6 +240,57 @@ internal object Coordinator {
                 runOverlayJob(impl, user, byId, requesterId, iconWork.toList(), removals, userIconWork.toList(), userRemovals, u.force, transitioned, deferredWidgetSignals)
             }
         }
+    }
+
+    /**
+     * "Remove module": undoes everything this module did and deletes its data. Runs on the caller's Binder thread and
+     * answers when it is done, so the manager can tell the user exactly what happened.
+     *  1. publishes the neutral state through the normal update path (overlays of known icons are unregistered, launchers are told),
+     *  2. waits until that queued work has run,
+     *  3. unregisters any `hfw_*` overlay that is still registered,
+     *  4. deletes the module's files and blocks further writes (the hook stays loaded and inert until the next boot).
+     */
+    fun wipeAll(impl: Any?, requester: UserHandle?): JSONObject {
+        val u = StateStore.neutralize() ?: return JSONObject().put("ok", false).put("error", "state")
+        HealthLog.event("removal: neutral state published (rev ${u.after.rev})")
+        afterUpdate(u, impl, requester)
+
+        // Work is one ordered queue: when this marker runs, the overlay job and the launcher signals queued above are done.
+        val marker = CountDownLatch(1)
+        Work.execute { marker.countDown() }
+        val settled = try { marker.await(20, TimeUnit.SECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); false }
+
+        var sweepFound = 0
+        var sweepRemoved = 0
+        var checked = false
+        val ctx = Runtime.contextOf(impl)
+        if (ctx != null) {
+            overlayLock.withLock {
+                val targets = LinkedHashSet<String>()
+                targets.addAll(u.before.apps.keys)
+                for (m in u.before.icons.values) targets.addAll(m.keys)
+                // as the system, not as the manager: package visibility filtering must not hide anything from the sweep
+                val token = Binder.clearCallingIdentity()
+                try {
+                    runCatching { ctx.packageManager.getInstalledApplications(0).forEach { targets.add(it.packageName) } }
+                } finally {
+                    Binder.restoreCallingIdentity(token)
+                }
+                val s = overlays.sweepLeftovers(ctx, targets)
+                sweepFound = s.found
+                sweepRemoved = s.removed
+                checked = s.checked
+            }
+        }
+        val overlaysLeft = sweepFound - sweepRemoved
+        val overlaysRemoved = u.overlayRemove.size + u.overlayRemoveUsers.size + sweepRemoved
+        val (deleted, filesLeft) = StateStore.wipeFiles()
+        HealthLog.event("removal: $overlaysRemoved overlays removed ($overlaysLeft left, listed=$checked), $deleted files deleted ($filesLeft left)")
+        return JSONObject()
+            .put("ok", settled && overlaysLeft == 0 && filesLeft == 0)
+            .put("settled", settled)
+            .put("overlays", JSONObject().put("removed", overlaysRemoved).put("left", overlaysLeft).put("checked", checked))
+            .put("files", JSONObject().put("deleted", deleted).put("left", filesLeft))
     }
 
     fun removeOverlays(pkgs: Set<String>, userId: Int? = null) {

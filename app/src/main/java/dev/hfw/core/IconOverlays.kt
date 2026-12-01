@@ -131,6 +131,7 @@ internal class IconOverlays {
         if (!supported) return Outcome(Overlay.UNSUPPORTED, 0L)
         val a = api ?: return Outcome(Overlay.UNSUPPORTED, 0L)
         if (blocked) return Outcome(Overlay.BLOCKED, 0L)
+        if (StateStore.wiped) return Outcome(Overlay.FAILED, 0L) // the module was removed: never write into its directory again
         val identity = Binder.clearCallingIdentity()
         try {
             val om = overlayManager(ctx) ?: run {
@@ -440,6 +441,52 @@ internal class IconOverlays {
             unregisterByName(a, om, "hfw_probe")
         } finally {
             runCatching { File(iconDir(), "hfw_probe.png").delete() }
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    /** [checked] is false when the overlay list could not be read on this Android version (then [found] says nothing). */
+    class Sweep(val found: Int, val removed: Int, val checked: Boolean)
+
+    /**
+     * Removal safety net: unregisters every overlay named `hfw_*` that is still registered for one of [targets], including
+     * ones the ledger lost track of. Best effort through the OverlayManager API; never throws.
+     */
+    fun sweepLeftovers(ctx: Context, targets: Collection<String>): Sweep {
+        val a = api ?: return Sweep(0, 0, false)
+        val om = overlayManager(ctx) ?: return Sweep(0, 0, false)
+        val identity = Binder.clearCallingIdentity()
+        try {
+            val list = om.javaClass.getMethod("getOverlayInfosForTarget", String::class.java, UserHandle::class.java)
+            val infoClass = Class.forName("android.content.om.OverlayInfo")
+            val getId = infoClass.getMethod("getOverlayIdentifier")
+            val user = android.os.Process.myUserHandle()
+            val found = LinkedHashMap<String, String>() // overlay name -> owning package
+            for (target in targets) {
+                val infos = runCatching { list.invoke(om, target, user) as? List<*> }.getOrNull() ?: continue
+                for (info in infos) {
+                    if (info == null) continue
+                    val id = runCatching { getId.invoke(info) }.getOrNull() ?: continue
+                    val name = runCatching { id.javaClass.getMethod("getOverlayName").invoke(id) as? String }.getOrNull() ?: continue
+                    val pkg = runCatching { id.javaClass.getMethod("getPackageName").invoke(id) as? String }.getOrNull() ?: continue
+                    if (name.startsWith("hfw_")) found[name] = pkg
+                }
+            }
+            var removed = 0
+            for ((name, pkg) in found) {
+                val ok = runCatching {
+                    val id = a.idCtor.newInstance(pkg, name)
+                    val tx = a.txBuilderCtor.newInstance()
+                    a.txUnregister.invoke(tx, id)
+                    a.commit.invoke(om, a.txBuild.invoke(tx))
+                }.isSuccess
+                if (ok) removed++
+            }
+            return Sweep(found.size, removed, true)
+        } catch (t: Throwable) {
+            HealthLog.event("overlay sweep unavailable: ${root(t)}")
+            return Sweep(0, 0, false)
+        } finally {
             Binder.restoreCallingIdentity(identity)
         }
     }
