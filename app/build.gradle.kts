@@ -31,17 +31,21 @@ android {
         val name = it.substringAfterLast(':').lowercase()
         name.startsWith("assemble") || name.startsWith("install") || name.startsWith("package") || name.startsWith("bundle")
     }
-    val nextVersionCode = System.getenv("HFW_VERSION_CODE")?.toIntOrNull() ?: run {
-        val prev = versionFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: baseVersionCode
-        if (isPackageBuild) {
-            val next = prev + 1
-            versionFile.parentFile.mkdirs()
-            versionFile.writeText(next.toString())
-            next
-        } else {
-            prev
+    // Order: explicit HFW_VERSION_CODE, then the CI run number (every Actions run starts from a clean checkout, so a counter file
+    // would restart at the same value each time), then the local counter in .gradle/version_code.txt (Termux and other dev builds).
+    val nextVersionCode = System.getenv("HFW_VERSION_CODE")?.toIntOrNull()
+        ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { it + 10 }
+        ?: run {
+            val prev = versionFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: baseVersionCode
+            if (isPackageBuild) {
+                val next = prev + 1
+                versionFile.parentFile.mkdirs()
+                versionFile.writeText(next.toString())
+                next
+            } else {
+                prev
+            }
         }
-    }
 
     defaultConfig {
         applicationId = "dev.hfw"

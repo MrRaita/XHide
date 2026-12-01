@@ -4,13 +4,15 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.os.UserHandle
-import android.provider.Settings
 import dev.hfw.state.HideScope
 import dev.hfw.state.Overlay
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Runs after a state update was persisted and published: decides which launcher signals the change needs
@@ -18,9 +20,25 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object Coordinator {
     private val overlays = IconOverlays()
-    private val bootProbeStarted = AtomicBoolean(false)
-    private val probeRunning = AtomicBoolean(false)
-    private val probeExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "hfw-probe").apply { isDaemon = true } }
+
+    /**
+     * Everything that registers or removes overlays holds this lock. The probe only ever *tries* it: if an icon job is running
+     * that job produces the proof itself (see [syncProbeFromRealOverlay]), so the probe never waits behind a long batch.
+     */
+    private val overlayLock = ReentrantLock()
+
+    private const val PROBE_TIMEOUT_MS = 3000L
+    private const val PROBE_ATTEMPTS = 6
+    private const val PROBE_RETRY_BASE_MS = 1000L
+    private const val PROBE_RETRY_MAX_MS = 8000L
+
+    /** A conclusive probe result exists for this boot (or the retries ran out). */
+    private val bootProbeDone = AtomicBoolean(false)
+    private val bootProbeScheduled = AtomicBoolean(false)
+
+    /** Supervisor: runs the attempts and their retries, one at a time. The probe itself runs on [probeWorker] so it can be abandoned on a timeout. */
+    private val probeScheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hfw-probe").apply { isDaemon = true } }
+    private val probeWorker = Executors.newCachedThreadPool { r -> Thread(r, "hfw-probe-io").apply { isDaemon = true } }
 
     @Volatile
     var lastProbe: IconOverlays.ProbeReport? = null
@@ -32,71 +50,75 @@ internal object Coordinator {
 
     fun moduleStatus(): Triple<Boolean, Int, Int> = overlays.readModuleStatus()
 
+    /**
+     * Starts the boot-time probe (once per boot). It runs as early as the hook is loaded, i.e. while the system boots and
+     * before BOOT_COMPLETED, and retries with a short back-off while the system services it needs are not up yet.
+     * Cheap to call repeatedly: it returns at once when a result exists or an attempt is already scheduled.
+     */
     fun ensureBootProbeAsync(ctx: Context) {
         if (Build.VERSION.SDK_INT < 34) return
-        if (lastProbe?.state == "ok") return
-        if (!bootProbeStarted.compareAndSet(false, true)) return
-        probeExecutor.execute {
-            val report = runCatching { runIconProbe(ctx, 0, timeoutMs = 8000L) }.getOrNull()
-            if (report?.detail == "Probe timed out") bootProbeStarted.set(false)
+        if (bootProbeDone.get() || lastProbe?.state == "ok") return
+        if (!bootProbeScheduled.compareAndSet(false, true)) return
+        probeScheduler.execute { bootProbeAttempt(ctx, 0) }
+    }
+
+    private fun bootProbeAttempt(ctx: Context, attempt: Int) {
+        if (bootProbeDone.get() || lastProbe?.state == "ok") return
+        val last = attempt + 1 >= PROBE_ATTEMPTS
+        val report = runCatching { probeOnce(ctx) }.onFailure { HealthLog.event("icon probe crashed", it) }.getOrNull()
+        // ok and a SELinux block are conclusive at once; any other failure may be a half-started system, so it only counts on the last attempt
+        val conclusive = report != null && (report.state == "ok" || report.state == "blocked" || last)
+        if (conclusive) {
+            lastProbe = report
+            bootProbeDone.set(true)
+            HealthLog.event("icon probe: ${report!!.state} (${report.cause}, attempt ${attempt + 1}, enforcing=${report.enforcing}, marker=${report.markerPresent})" + if (report.detail.isEmpty()) "" else " - ${report.detail}")
+            return
+        }
+        if (!last) {
+            val delay = minOf(PROBE_RETRY_BASE_MS shl attempt, PROBE_RETRY_MAX_MS)
+            probeScheduler.schedule({ bootProbeAttempt(ctx, attempt + 1) }, delay, TimeUnit.MILLISECONDS)
+        } else {
+            // never got to run (services missing / icon jobs kept the lock): leave the state unknown and let a later reconciliation try again
+            HealthLog.event("icon probe could not run after $PROBE_ATTEMPTS attempts; will retry later")
+            bootProbeScheduled.set(false)
         }
     }
 
-    private fun syncProbeFromRealOverlay(ctx: Context) {
-        val (markerPresent, markerVersion) = overlays.readModuleMarker()
-        if (overlays.lastResult == 1 && lastProbe?.state != "ok") {
-            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-            val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-            lastProbe = IconOverlays.ProbeReport("ok", "none", System.currentTimeMillis(), boot, enforcing, "", markerPresent, markerVersion)
-        } else if (overlays.blocked && lastProbe?.state != "blocked") {
-            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-            val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-            lastProbe = IconOverlays.ProbeReport("blocked", if (enforcing) "selinux" else "other", System.currentTimeMillis(), boot, enforcing, "Icon overlay blocked", markerPresent, markerVersion)
-        }
-    }
-
-    fun runIconProbe(ctx: Context, userId: Int = 0, timeoutMs: Long = 8000L): IconOverlays.ProbeReport {
-        val (markerPresent, markerVersion) = overlays.readModuleMarker()
-        if (Build.VERSION.SDK_INT < 34) {
-            val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-            val r = IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), boot, true, "Android 14+ required", markerPresent, markerVersion)
-            lastProbe = r
-            return r
-        }
-        if (!probeRunning.compareAndSet(false, true)) {
-            return lastProbe ?: IconOverlays.ProbeReport("unknown", "other", System.currentTimeMillis(), 0, true, "Probe in progress", markerPresent, markerVersion)
-        }
+    /** One probe attempt: null when it could not run (system not ready, or an icon job is running). */
+    private fun probeOnce(ctx: Context): IconOverlays.ProbeReport? {
+        if (!overlayLock.tryLock()) return null
         try {
-            val fut = probeExecutor.submit<IconOverlays.ProbeReport> {
-                synchronized(overlays) { overlays.probe(ctx, userId) }
+            val why = overlays.notReadyReason(ctx)
+            if (why != null) {
+                HealthLog.event("icon probe waiting: $why")
+                return null
             }
-            val report = try {
-                fut.get(timeoutMs, TimeUnit.MILLISECONDS)
+            val fut = probeWorker.submit<IconOverlays.ProbeReport> { overlays.probe(ctx, 0) }
+            return try {
+                fut.get(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 fut.cancel(true)
-                runCatching { synchronized(overlays) { overlays.clearProbe(ctx) } }
-                val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-                val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, "Probe timed out", markerPresent, markerVersion)
-            } catch (t: Throwable) {
-                val boot = runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-                val enforcing = runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
-                IconOverlays.ProbeReport("failed", "other", System.currentTimeMillis(), boot, enforcing, (t.message ?: t.toString()).take(200), markerPresent, markerVersion)
+                runCatching { overlays.clearProbe(ctx) }
+                overlays.report(ctx, "failed", "other", "Probe timed out")
+            } catch (t: ExecutionException) {
+                overlays.report(ctx, "failed", "other", (t.cause ?: t).let { it.message ?: it.toString() })
             }
-            lastProbe = report
-            if (report.state == "ok") {
-                HealthLog.event("icon probe: ok (boot=${report.boot}, enforcing=${report.enforcing}, marker=${report.markerPresent})")
-            } else {
-                HealthLog.event("icon probe: ${report.state} (${report.cause}, enforcing=${report.enforcing}, marker=${report.markerPresent}) - ${report.detail}")
-            }
-            return report
         } finally {
-            probeRunning.set(false)
+            overlayLock.unlock()
         }
     }
 
-    fun clearIconProbe(ctx: Context) {
-        synchronized(overlays) { overlays.clearProbe(ctx) }
+    /** A real overlay attempt is the best proof there is: it updates the probe result without any extra work. */
+    private fun syncProbeFromRealOverlay(ctx: Context) {
+        if (overlays.lastResult == 1 && lastProbe?.state != "ok") {
+            lastProbe = overlays.report(ctx, "ok", "none", "")
+            bootProbeDone.set(true)
+        } else if (overlays.blocked && lastProbe?.state != "blocked") {
+            val r = overlays.report(ctx, "blocked", "selinux", "Icon overlay blocked")
+            // permissive SELinux does not block anything: whatever failed, it was not the module
+            lastProbe = if (r.enforcing) r else r.copy(cause = "other")
+            bootProbeDone.set(true)
+        }
     }
 
     fun afterUpdate(u: StateStore.Update, impl: Any?, requester: UserHandle?) {
@@ -244,7 +266,7 @@ internal object Coordinator {
             for (h in handles) byId[userIdOf(h, be)] = h
             val profile = byId[userId] ?: (runCatching { be.callStaticMethod(UserHandle::class.java, "of", userId) as? UserHandle }.getOrNull()) ?: return@execute
 
-            synchronized(overlays) {
+            overlayLock.withLock {
                 overlays.beginRound()
                 if ((userRule?.iconRev ?: 0L) > 0L) {
                     val out = overlays.apply(ctx, pkg, listOf(profile), userId)
@@ -292,7 +314,7 @@ internal object Coordinator {
         val be = Runtime.be()
         val announce = LinkedHashSet<String>()
         val announceUsers = LinkedHashSet<Pair<Int, String>>()
-        synchronized(overlays) {
+        overlayLock.withLock {
             overlays.beginRound()
             for (pkg in removals) {
                 overlays.remove(ctx, pkg)

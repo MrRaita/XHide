@@ -22,6 +22,7 @@ import dev.hfw.data.AppSort
 import dev.hfw.data.BulkAction
 import dev.hfw.data.Caps
 import dev.hfw.data.IconHealth
+import dev.hfw.data.IconHealthResolver
 import dev.hfw.data.IconProbeInfo
 import dev.hfw.data.IconSize
 import dev.hfw.data.ThemeMode
@@ -197,51 +198,13 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    fun currentBootCount(): Int =
-        runCatching { android.provider.Settings.Global.getInt(getApplication<Application>().contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-
     private fun updateIconHealth() {
-        if (!Caps.icon) {
-            iconHealth = IconHealth.UNSUPPORTED
-            return
-        }
-        if (link != Syncer.Link.ONLINE) {
-            iconHealth = IconHealth.UNKNOWN
-            return
-        }
-        val anyOk = syncer.hookApps.value.values.any { it.overlayStatus == Overlay.OK } ||
-            syncer.hookUserApps.value.values.any { m -> m.values.any { it.overlayStatus == Overlay.OK } }
-        val realOk = !overlayBlocked && (overlayLast == 1 || anyOk)
-        if (realOk) {
-            iconHealth = IconHealth.WORKING
-            return
-        }
-        val probe = iconProbe
-        if (probe == null || probe.state == "unknown") {
-            iconHealth = IconHealth.UNKNOWN
-            return
-        }
-        iconHealth = when {
-            probe.state == "ok" -> IconHealth.WORKING
-            probe.cause == "selinux" -> {
-                val started = prefs.installStartedBoot
-                val boot = if (probe.boot > 0) probe.boot else currentBootCount()
-                when {
-                    probe.markerPresent -> IconHealth.INSTALLED_INEFFECTIVE
-                    started > 0 && boot <= started -> IconHealth.REBOOT_NEEDED
-                    else -> IconHealth.MODULE_MISSING
-                }
-            }
-            else -> IconHealth.FAILED_OTHER
-        }
-    }
-
-    fun markModuleInstallStarted() {
-        val boot = currentBootCount()
-        if (boot > 0) {
-            prefs.installStartedBoot = boot
-            updateIconHealth()
-        }
+        iconHealth = IconHealthResolver.resolve(
+            supported = Caps.icon,
+            online = link == Syncer.Link.ONLINE,
+            probe = iconProbe,
+            installedThisBoot = sepolicyPendingVersion > 0,
+        )
     }
 
     private fun updateUpdateState() {

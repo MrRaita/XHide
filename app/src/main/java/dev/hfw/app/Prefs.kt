@@ -28,10 +28,6 @@ class Prefs(ctx: Context) {
     var amoled: Boolean
         get() = sp.getBoolean("amoled", true)
         set(v) = sp.edit().putBoolean("amoled", v).apply()
-    /** Boot count saved when the user started the SELinux module installation flow (-1 = never started). */
-    var installStartedBoot: Int
-        get() = sp.getInt("installStartedBoot", -1)
-        set(v) = sp.edit().putInt("installStartedBoot", v).apply()
     /** Color of the custom palette (ARGB). Used when [palette] is -1. */
     var customColor: Int
         get() = sp.getInt("customColor", 0xFF4F7CAC.toInt())

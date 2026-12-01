@@ -390,6 +390,28 @@ internal class IconOverlays {
         }
     }
 
+    /**
+     * Null when the services the probe needs exist yet; otherwise why not. The probe runs while the system is still booting,
+     * so "not ready" must never be mistaken for "SELinux blocks it".
+     */
+    fun notReadyReason(ctx: Context): String? {
+        if (overlayManager(ctx) == null) return "overlay service not ready"
+        return try {
+            ctx.packageManager.getApplicationInfo(Identity.PACKAGE, 0)
+            null
+        } catch (_: PackageManager.NameNotFoundException) {
+            "${Identity.APP_NAME} package not scanned yet"
+        } catch (t: Throwable) {
+            "package manager not ready: ${root(t)}".take(200)
+        }
+    }
+
+    /** A report with the current boot, SELinux mode and module marker filled in. */
+    fun report(ctx: Context, state: String, cause: String, detail: String): ProbeReport {
+        val (markerPresent, markerVersion) = readModuleMarker()
+        return ProbeReport(state, cause, System.currentTimeMillis(), bootCount(ctx), isSELinuxEnforced(), detail.take(200), markerPresent, markerVersion)
+    }
+
     /** Returns `(presentForCurrentBoot, moduleVersionCode)` from `/data/system/hfw/sepolicy_ready`. */
     fun readModuleMarker(): Pair<Boolean, Int> = readMarkerFile("sepolicy_ready")
 

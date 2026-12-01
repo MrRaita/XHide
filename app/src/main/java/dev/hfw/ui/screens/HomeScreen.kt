@@ -164,7 +164,9 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active_sub
     }
 
-    val iconsInactive = Caps.icon && vm.iconCount > 0 && vm.iconHealth != IconHealth.WORKING && online
+    // UNKNOWN (no result yet, hook offline) is not an alarm: only a measured failure is
+    val iconsInactive = Caps.icon && vm.iconCount > 0 && online &&
+        vm.iconHealth != IconHealth.WORKING && vm.iconHealth != IconHealth.UNKNOWN
     val cardClick: (() -> Unit)? = when {
         vm.moduleUpdateAvailable -> onShowModule
         iconsInactive -> onOpenSettings

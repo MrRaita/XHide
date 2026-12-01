@@ -218,7 +218,6 @@ fun HfwApp(vm: HfwViewModel) {
             }
             notify(if (ok) savedMessage else saveFailed)
             if (ok) {
-                vm.markModuleInstallStarted()
                 // open the root manager if one is installed, so the user can pick "install from storage"
                 val managers = listOf("me.weishu.kernelsu", "com.rifsxd.ksunext", "com.topjohnwu.magisk", "me.bmax.apatch")
                 managers.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }?.let {
@@ -315,7 +314,7 @@ fun HfwApp(vm: HfwViewModel) {
         ModuleRequiredSheet(
             onOpen = {
                 showModuleSheet = false
-                if (openModuleWithManager(context)) vm.markModuleInstallStarted() else notify(moduleOpenFailed)
+                if (!openModuleWithManager(context)) notify(moduleOpenFailed)
             },
             onInstall = {
                 showModuleSheet = false
