@@ -133,6 +133,11 @@
     <string name="msg_refresh_sent">Refresh requested</string>
     <string name="xposed_description">Rename apps, change their icons and hide them across the system</string>
     <string name="group_diag">Diagnostics</string>
+    <string name="hook_row_title">Module in system</string>
+    <string name="hook_row_checking">Checking…</string>
+    <string name="hook_row_offline">Not reachable. Check that the module is enabled in LSPosed/Vector with the System scope, then reboot</string>
+    <string name="hook_row_loaded">Loaded at %1$s, %2$d hooks active</string>
+    <string name="hook_row_loaded_unknown">Loaded, %1$d hooks active (load time unknown, reboot to refresh)</string>
     <string name="set_sync">Sync now</string>
     <string name="set_sync_sub">Reload the app list and resend queued edits to the module</string>
     <string name="set_log">Module log</string>

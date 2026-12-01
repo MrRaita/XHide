@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /** Talks to the system_server hook through LauncherApps.getActivityList (the command travels in the package-name argument). */
 class HookClient(private val ctx: Context) {
-    class Ping(val proto: Int, val schema: Int, val hook: Int, val rev: Long, val hash: String, val health: JSONObject?)
+    class Ping(val proto: Int, val schema: Int, val hook: Int, val rev: Long, val hash: String, val health: JSONObject?, val loadedAt: Long = 0L)
 
     sealed interface UpdateResult {
         class Ok(val rev: Long, val hash: String) : UpdateResult
@@ -35,7 +35,7 @@ class HookClient(private val ctx: Context) {
     fun ping(): Ping? {
         val o = json("ping") ?: return null
         if (!o.has("hash")) return null
-        return Ping(o.optInt("proto"), o.optInt("schema"), o.optInt("hook"), o.optLong("rev"), o.optString("hash"), o.optJSONObject("health"))
+        return Ping(o.optInt("proto"), o.optInt("schema"), o.optInt("hook"), o.optLong("rev"), o.optString("hash"), o.optJSONObject("health"), o.optLong("loadedAt"))
     }
 
     fun status(): JSONObject? = json("status")

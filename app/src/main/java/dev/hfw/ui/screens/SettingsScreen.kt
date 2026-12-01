@@ -332,7 +332,25 @@ fun SettingsScreen(
 
             // ---- diagnostics ----
             item(key = "diagnostics") {
-                Group(R.string.group_diag, 2) {
+                Group(R.string.group_diag, 3) {
+                    val loaded = vm.hookLoadedAt
+                    val hookSub = when {
+                        vm.link == dev.hfw.app.Syncer.Link.UNKNOWN -> stringResource(R.string.hook_row_checking)
+                        vm.link != dev.hfw.app.Syncer.Link.ONLINE -> stringResource(R.string.hook_row_offline)
+                        loaded > 0L -> stringResource(
+                            R.string.hook_row_loaded,
+                            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(loaded)),
+                            vm.hooksOk,
+                        )
+                        else -> stringResource(R.string.hook_row_loaded_unknown, vm.hooksOk)
+                    }
+                    InfoRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = stringResource(R.string.hook_row_title),
+                        subtitle = hookSub,
+                        ok = vm.link == dev.hfw.app.Syncer.Link.ONLINE && vm.hooksProblems == 0,
+                        onClick = { vm.refresh() },
+                    )
                     InfoRow(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(R.string.set_sync),

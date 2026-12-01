@@ -88,6 +88,7 @@ internal object Ipc {
         put("rev", StateStore.snapshot.rev)
         put("hash", StateStore.hash())
         put("health", HealthLog.hooksJson())
+        put("loadedAt", HealthLog.loadedAt)
     }.toString()
 
     private fun status(): String = JSONObject(ping()).apply {

@@ -76,6 +76,8 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var hookApi by mutableStateOf(0); private set
     var reloadState by mutableStateOf(""); private set
     var hooksOk by mutableStateOf(0); private set
+    /** Epoch ms when the module's hooks were installed in this boot's system_server; 0 when unknown or unreachable. */
+    var hookLoadedAt by mutableStateOf(0L); private set
     var hooksProblems by mutableStateOf(0); private set
     var overlayBlocked by mutableStateOf(false); private set
     private var overlayLast = 0
@@ -181,6 +183,7 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             syncer.ping.collect { p ->
                 hookVersion = p?.hook ?: 0
                 hooksOk = p?.health?.optInt("ok") ?: 0
+                hookLoadedAt = p?.loadedAt ?: 0L
                 hooksProblems = p?.health?.optInt("failed") ?: 0 // "missing" optional hooks simply do not exist on this Android version
                 updateUpdateState()
             }

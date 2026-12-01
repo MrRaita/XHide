@@ -81,6 +81,7 @@ object LauncherHook {
         h.group("names") { if (NameHooks.install(classLoader) == 0) h.ok = false }
 
         HealthLog.event(if (h.ok) "hooks installed (SDK ${android.os.Build.VERSION.SDK_INT}, API ${Runtime.apiVersion})" else "hooks installed with failures: ${HealthLog.hooksJson()}")
+        HealthLog.markLoaded()
         Work.execute { StateStore.pruneOrphanedIcons() }
         return h.ok
     }
