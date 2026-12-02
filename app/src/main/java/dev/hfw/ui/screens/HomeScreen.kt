@@ -166,9 +166,10 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active_sub
     }
 
-    // UNKNOWN (no result yet, hook offline) is not an alarm: only a measured failure is
+    // Only a measured failure with the module installed is an alarm. UNKNOWN (no result yet, hook offline) is not one,
+    // and neither is a missing module: the app details screen warns about that when someone changes an icon.
     val iconsInactive = Caps.icon && vm.iconCount > 0 && online &&
-        vm.iconHealth != IconHealth.WORKING && vm.iconHealth != IconHealth.UNKNOWN
+        vm.iconHealth != IconHealth.WORKING && vm.iconHealth != IconHealth.UNKNOWN && vm.iconHealth != IconHealth.MODULE_MISSING
     val cardClick: (() -> Unit)? = when {
         vm.moduleUpdateAvailable -> onShowModule
         iconsInactive -> onOpenSettings
@@ -225,13 +226,7 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                if (Caps.icon && vm.iconHealth == IconHealth.MODULE_MISSING && online) {
-                    Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = onShowModule,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    ) { Text(stringResource(R.string.home_install_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
-                } else if (vm.moduleRebootPending) {
+                if (vm.moduleRebootPending) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.home_module_reboot),

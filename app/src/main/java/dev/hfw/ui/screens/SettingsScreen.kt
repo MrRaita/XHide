@@ -219,9 +219,15 @@ fun SettingsScreen(
                     if (rs.report.filesLeft > 0) Text(stringResource(R.string.remove_problem_files, rs.report.filesLeft), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                     if (!rs.localCleared) Text(stringResource(R.string.remove_problem_local), modifier = Modifier.padding(top = 8.dp))
                     Text(stringResource(R.string.remove_steps_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
-                    Text(stringResource(R.string.remove_step_1), modifier = Modifier.padding(top = 6.dp))
-                    Text(stringResource(R.string.remove_step_2), modifier = Modifier.padding(top = 6.dp))
-                    Text(stringResource(R.string.remove_step_3), modifier = Modifier.padding(top = 6.dp))
+                    // The SELinux module step only exists on Android 14+ and only when the module is installed.
+                    val steps = buildList {
+                        if (vm.selinuxModuleInstalled) add(stringResource(R.string.remove_step_selinux))
+                        add(stringResource(R.string.remove_step_app))
+                        add(stringResource(R.string.remove_step_reboot))
+                    }
+                    steps.forEachIndexed { i, step ->
+                        Text("${i + 1}. $step", modifier = Modifier.padding(top = 6.dp))
+                    }
                     Text(stringResource(R.string.remove_steps_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                 }
             },

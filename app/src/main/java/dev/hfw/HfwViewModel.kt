@@ -96,6 +96,9 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     private var sepolicyPendingVersion by mutableStateOf(0)
     val activeSepolicyVersion: Int
         get() = sepolicyVersion.takeIf { it > 0 } ?: iconProbe?.takeIf { it.markerPresent }?.markerVersion ?: 0
+    /** The SELinux module is known to be installed (running this boot, or installed and waiting for a reboot). Always false below Android 14. */
+    val selinuxModuleInstalled: Boolean
+        get() = Caps.icon && (activeSepolicyVersion > 0 || sepolicyPendingVersion > 0)
     val moduleUpdateAvailable: Boolean
         get() = Caps.icon && link == Syncer.Link.ONLINE &&
             activeSepolicyVersion in 1 until BuildConfig.BUNDLED_MODULE_VERSION &&

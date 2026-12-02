@@ -232,9 +232,9 @@
     <string name="remove_problem_files">%1$d data files could not be deleted.</string>
     <string name="remove_problem_local">The app\'s own copy of your rules could not be cleared.</string>
     <string name="remove_steps_title">Finish it by hand, in this order</string>
-    <string name="remove_step_1">1. Remove the SELinux rule module in your root manager (KernelSU, Magisk), if you installed it.</string>
-    <string name="remove_step_2">2. Disable HFW in LSPosed or Vector, or uninstall this app.</string>
-    <string name="remove_step_3">3. Reboot the phone.</string>
+    <string name="remove_step_selinux">Remove the SELinux rule module in your root manager (KernelSU, Magisk, APatch).</string>
+    <string name="remove_step_app">Disable HFW in LSPosed or Vector, or uninstall this app.</string>
+    <string name="remove_step_reboot">Reboot the phone.</string>
     <string name="remove_steps_note">Until the reboot the module stays loaded but does nothing, and it will not save or change anything.</string>
     <string name="group_backup">Backup</string>
     <string name="backup_export">Back up</string>
@@ -294,7 +294,6 @@
     <string name="home_launcher_default">System launcher</string>
     <string name="home_view_all">View all</string>
     <string name="home_profiles">Active profiles</string>
-    <string name="home_install_module">Install SELinux module</string>
     <string name="home_model_fmt">%1$s · SDK %2$d</string>
     <string name="hero_checking">Checking…</string>
     <string name="hero_checking_sub">Contacting the module</string>
