@@ -96,13 +96,20 @@ class RuleStore(private val dir: File) {
             return false
         }
         val allIcons = if (icon != null) extraIcons + icon else extraIcons
+        // Remember every icon file that is overwritten: a failure halfway (or while saving the rules) must leave the old icons as they were.
+        val previous = LinkedHashMap<File, ByteArray?>()
+        fun rollback() {
+            for ((f, old) in previous) runCatching { if (old == null) f.delete() else DurableFiles.writeAtomically(f.path, old) }
+        }
         for ((k, bytes) in allIcons) {
-            try { DurableFiles.writeAtomically(iconFileForKey(k).path, bytes) } catch (_: Throwable) { return false }
+            val f = iconFileForKey(k)
+            if (f !in previous) previous[f] = try { if (f.isFile) f.readBytes() else null } catch (_: Throwable) { rollback(); return false }
+            try { DurableFiles.writeAtomically(f.path, bytes) } catch (_: Throwable) { rollback(); return false }
         }
         val next = local(reduced.data)
         var q = PendingQueue.coalesce(queue + ops)
         if (q.size > PendingQueue.MAX) q = listOf(Op.Replace(next))
-        if (!persist(next, q)) return false
+        if (!persist(next, q)) { rollback(); return false }
         state = next
         queue = q
         cleanupIcons(next)

@@ -463,13 +463,16 @@ internal class IconOverlays {
             val getId = infoClass.getMethod("getOverlayIdentifier")
             val user = android.os.Process.myUserHandle()
             val found = LinkedHashMap<String, String>() // overlay name -> owning package
+            var listingFailures = 0 // a target or entry that could not be read: the listing is then partial
             for (target in targets) {
-                val infos = runCatching { list.invoke(om, target, user) as? List<*> }.getOrNull() ?: continue
+                val infos = runCatching { list.invoke(om, target, user) as? List<*> }.getOrNull()
+                if (infos == null) { listingFailures++; continue }
                 for (info in infos) {
                     if (info == null) continue
-                    val id = runCatching { getId.invoke(info) }.getOrNull() ?: continue
-                    val name = runCatching { id.javaClass.getMethod("getOverlayName").invoke(id) as? String }.getOrNull() ?: continue
-                    val pkg = runCatching { id.javaClass.getMethod("getPackageName").invoke(id) as? String }.getOrNull() ?: continue
+                    val id = runCatching { getId.invoke(info) }.getOrNull()
+                    val name = id?.let { runCatching { it.javaClass.getMethod("getOverlayName").invoke(it) as? String }.getOrNull() }
+                    val pkg = id?.let { runCatching { it.javaClass.getMethod("getPackageName").invoke(it) as? String }.getOrNull() }
+                    if (name == null || pkg == null) { listingFailures++; continue }
                     if (name.startsWith("hfw_")) found[name] = pkg
                 }
             }
@@ -483,7 +486,9 @@ internal class IconOverlays {
                 }.isSuccess
                 if (ok) removed++
             }
-            return Sweep(found.size, removed, true, found.keys.toSet())
+            // A partial listing proves nothing about what is gone, so it must not count as "checked".
+            if (listingFailures > 0) HealthLog.event("overlay sweep: $listingFailures query/entry failure(s), listing is incomplete")
+            return Sweep(found.size, removed, listingFailures == 0, found.keys.toSet())
         } catch (t: Throwable) {
             HealthLog.event("overlay sweep unavailable: ${root(t)}")
             return Sweep(0, 0, false)

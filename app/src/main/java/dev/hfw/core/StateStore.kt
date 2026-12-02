@@ -77,9 +77,11 @@ internal object StateStore {
         if (corrupt) {
             if (data == null) {
                 // Nothing readable left: keep the broken files for inspection instead of overwriting them with defaults.
-                runCatching { stateFile().renameTo(File(dir, "state.corrupt")) }
-                runCatching { backupFile().renameTo(File(dir, "state.bak.corrupt")) }
-                HealthLog.event("state and state.bak are unreadable: starting from defaults (broken files kept as *.corrupt)")
+                val kept = keepBroken(stateFile(), "state.corrupt") and keepBroken(backupFile(), "state.bak.corrupt")
+                HealthLog.event(
+                    "state and state.bak are unreadable: starting from defaults" +
+                        if (kept) " (broken files kept as *.corrupt)" else " (could not keep all broken files, the next write replaces them)",
+                )
             } else {
                 HealthLog.event("state file unreadable, recovered from $from")
             }
@@ -97,6 +99,14 @@ internal object StateStore {
         loadedFrom = from
         loaded = true
         snapshot
+    }
+
+    /** Moves an unreadable file aside (copy + delete when a rename is not possible). False when it is still in place or lost. */
+    private fun keepBroken(file: File, newName: String): Boolean {
+        if (!file.exists()) return true
+        val target = File(dir, newName)
+        if (runCatching { file.renameTo(target) }.getOrDefault(false)) return true
+        return runCatching { file.copyTo(target, overwrite = true); file.delete() }.getOrDefault(false)
     }
 
     private fun readFile(file: File): StateData? = try {
