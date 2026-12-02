@@ -537,17 +537,28 @@ fun SettingsScreen(
     if (showIconDetails) {
         val probe = vm.iconProbe
         val context = androidx.compose.ui.platform.LocalContext.current
-        val detailsText = buildString {
-            appendLine("State: ${vm.iconHealth.name}")
-            if (probe != null) {
-                appendLine("Cause: ${probe.cause}")
-                appendLine("SELinux: ${if (probe.enforcing) "enforcing" else "permissive"}")
-                appendLine("Module marker: ${if (probe.markerPresent) "present (v${probe.markerVersion})" else "absent"}")
-                appendLine("Boot: ${probe.boot}")
-                if (probe.ts > 0L) appendLine("Tested: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(probe.ts))}")
-                if (probe.detail.isNotEmpty()) appendLine("Detail: ${probe.detail}")
+        val stateLine = stringResource(R.string.icon_details_state, vm.iconHealth.name)
+        val detailsText = if (probe == null) {
+            stateLine
+        } else {
+            val modeText = stringResource(if (probe.enforcing) R.string.icon_details_selinux_enforcing else R.string.icon_details_selinux_permissive)
+            val markerText = if (probe.markerPresent) {
+                stringResource(R.string.icon_details_marker_present, probe.markerVersion)
+            } else {
+                stringResource(R.string.icon_details_marker_absent)
             }
-        }.trimEnd()
+            val causeLine = stringResource(R.string.icon_details_cause, probe.cause)
+            val selinuxLine = stringResource(R.string.icon_details_selinux, modeText)
+            val markerLine = stringResource(R.string.icon_details_marker, markerText)
+            val bootLine = stringResource(R.string.icon_details_boot, probe.boot)
+            val testedLine = if (probe.ts > 0L) {
+                stringResource(R.string.icon_details_tested, java.text.DateFormat.getDateTimeInstance().format(java.util.Date(probe.ts)))
+            } else {
+                null
+            }
+            val detailLine = if (probe.detail.isNotEmpty()) stringResource(R.string.icon_details_detail, probe.detail) else null
+            listOfNotNull(stateLine, causeLine, selinuxLine, markerLine, bootLine, testedLine, detailLine).joinToString("\n")
+        }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showIconDetails = false },
             title = { Text(stringResource(R.string.icon_details_title)) },

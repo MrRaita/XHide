@@ -370,7 +370,7 @@ internal class IconOverlays {
             }
             if (!active) {
                 val avc = if (enforcing) readAvcSnippet() else null
-                val cause = if (enforcing) "selinux" else "other"
+                val cause = if (avc != null) "selinux" else "other"
                 val detail = (avc ?: "Overlay not active (no idmap)").take(200)
                 return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail, markerPresent, markerVersion)
             }

@@ -345,4 +345,15 @@
     <string name="module_export_title">Export SELinux module</string>
     <string name="module_export_sub">Save the module file (v%1$d) to install it from your root manager</string>
     <string name="home_update_module">Update SELinux module</string>
+    <string name="icon_details_state">State: %1$s</string>
+    <string name="icon_details_cause">Cause: %1$s</string>
+    <string name="icon_details_selinux">SELinux: %1$s</string>
+    <string name="icon_details_selinux_enforcing">enforcing</string>
+    <string name="icon_details_selinux_permissive">permissive</string>
+    <string name="icon_details_marker">Module marker: %1$s</string>
+    <string name="icon_details_marker_present">present (v%1$d)</string>
+    <string name="icon_details_marker_absent">absent</string>
+    <string name="icon_details_boot">Boot: %1$d</string>
+    <string name="icon_details_tested">Tested: %1$s</string>
+    <string name="icon_details_detail">Detail: %1$s</string>
 </resources>
