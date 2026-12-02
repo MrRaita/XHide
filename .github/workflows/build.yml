@@ -35,6 +35,17 @@ jobs:
           keytool -genkeypair -alias androiddebugkey -keypass android -keystore ~/.android/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           cp ~/.android/debug.keystore ~/.config/.android/debug.keystore
 
+      - name: Check the bundled SELinux module zip matches sepolicy-module/
+        run: |
+          # app/src/main/assets/hfw_sepolicy.zip is what the app hands to the root manager; it must be rebuilt (scripts/pack-sepolicy.sh)
+          # whenever something in sepolicy-module/ changes, otherwise users install an outdated rule.
+          tmp="$(mktemp -d)"
+          unzip -q app/src/main/assets/hfw_sepolicy.zip -d "$tmp"
+          if ! diff -r "$tmp" sepolicy-module; then
+            echo "::error::hfw_sepolicy.zip is out of date. Run scripts/pack-sepolicy.sh and commit the result."
+            exit 1
+          fi
+
       - name: Run API 101 Check, Unit Tests & Debug APK
         run: ./gradlew --no-configuration-cache :app:verifyApi101Core test assembleDebug
 
@@ -50,6 +61,12 @@ jobs:
             export HFW_KEYSTORE="${{ runner.temp }}/hfw-release.jks"
             printf '%s' "$HFW_KEYSTORE_BASE64" | base64 -d > "$HFW_KEYSTORE"
           else
+            # No release key (forks, pull requests): the APK is signed with a throw-away debug key. That is fine for a CI
+            # check, but such a build must never be published as a release.
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Tag build without the release keystore secret (HFW_KEYSTORE_BASE64): refusing to publish a debug-signed release."
+              exit 1
+            fi
             unset HFW_CERT_SHA256
           fi
           ./gradlew --no-configuration-cache assembleRelease

@@ -141,7 +141,8 @@ fun SettingsScreen(
         )
     }
     // 0 = closed, 1 = what will be removed, 2 = last confirmation
-    var removeStep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(0) }
+    // not saveable on purpose: after the process was killed the destructive confirmation must not come back by itself
+    var removeStep by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     if (removeStep == 1) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { removeStep = 0 },
