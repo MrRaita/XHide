@@ -99,6 +99,7 @@
     <string name="scope_android_name">Android system (android)</string>
     <string name="scope_system_sub">Scope is active</string>
     <string name="scope_android_sub">Scope is active</string>
+    <string name="scope_inactive_sub">Scope is not active</string>
     <string name="about_app">App</string>
     <string name="about_source">Source code</string>
     <string name="hero_removed">Module removed</string>

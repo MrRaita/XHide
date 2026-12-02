@@ -790,8 +790,12 @@ object LauncherHook {
             params.size >= 5 && params[3] == INT && params[4] == INT -> 3
             else -> -1
         }
-        val resolveForStartIdx = if (params.size >= 8 && params[7] == Boolean::class.javaPrimitiveType) 7 else -1
-        HealthLog.event("hooked ${target.simpleName}.queryIntentActivitiesInternal(${method.parameterCount}p, filterUidIdx=$filterUidIdx, userIdIdx=$userIdIdx)")
+        val resolveForStartIdx = if (userIdIdx >= 0 && userIdIdx + 1 < params.size && params[userIdIdx + 1] == Boolean::class.javaPrimitiveType) {
+            userIdIdx + 1
+        } else {
+            -1
+        }
+        HealthLog.event("hooked ${target.simpleName}.queryIntentActivitiesInternal(${method.parameterCount}p, filterUidIdx=$filterUidIdx, userIdIdx=$userIdIdx, resolveForStartIdx=$resolveForStartIdx)")
         h.be.hookMethod(method, object : HookCallback() {
             override fun after(param: HookParam) {
                 try {

@@ -378,8 +378,15 @@ fun SettingsScreen(
                 val showUpdate = vm.updateState != UpdateState.UNKNOWN
                 Group(R.string.group_scope, (if (Caps.icon) 4 else 2) + (if (showUpdate) 1 else 0)) {
                     if (showUpdate) UpdateStatusRow(vm.updateState)
-                    InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_system_name), stringResource(R.string.scope_system_sub), true)
-                    InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_android_name), stringResource(R.string.scope_android_sub), true)
+                    val scopeActive = vm.link == dev.hfw.app.Syncer.Link.ONLINE && !vm.hookRemoved
+                    val scopeSub = when {
+                        vm.hookRemoved -> stringResource(R.string.scope_inactive_sub)
+                        vm.link == dev.hfw.app.Syncer.Link.UNKNOWN -> stringResource(R.string.hook_row_checking)
+                        scopeActive -> stringResource(R.string.scope_system_sub)
+                        else -> stringResource(R.string.scope_inactive_sub)
+                    }
+                    InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_system_name), scopeSub, scopeActive, failIcon = Icons.Rounded.Warning)
+                    InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_android_name), if (scopeActive) stringResource(R.string.scope_android_sub) else scopeSub, scopeActive, failIcon = Icons.Rounded.Warning)
                     if (Caps.icon) {
                         val probe = vm.iconProbe
                         val testedTime = if (probe != null && probe.ts > 0L) {
@@ -409,7 +416,7 @@ fun SettingsScreen(
                             onClick = {
                                 when {
                                     vm.moduleRebootPending -> showRebootInfo = true
-                                    vm.moduleUpdateAvailable || vm.iconHealth == IconHealth.MODULE_MISSING -> onShowModule()
+                                    vm.moduleUpdateAvailable || vm.iconHealth == IconHealth.MODULE_MISSING || vm.iconHealth == IconHealth.UNKNOWN -> onShowModule()
                                     vm.iconHealth == IconHealth.REBOOT_NEEDED -> showRebootInfo = true
                                     vm.iconHealth != IconHealth.UNSUPPORTED -> showIconDetails = true
                                 }
@@ -734,6 +741,7 @@ private fun InfoRow(
     ok: Boolean,
     onClick: (() -> Unit)? = null,
     chevron: Boolean = false,
+    failIcon: ImageVector = Icons.Rounded.Download,
 ) {
     RowCard(onClick = onClick) {
         SettingItem(
@@ -742,7 +750,7 @@ private fun InfoRow(
             supportingContent = { Text(subtitle) },
             trailingContent = {
                 if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) else Icon(
-                    imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                    imageVector = if (ok) Icons.Rounded.CheckCircle else failIcon,
                     contentDescription = null,
                     tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

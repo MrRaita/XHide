@@ -359,6 +359,7 @@ fun DetailScreen(
                     onClick = {
                         when {
                             app.lookProtected -> Unit
+                            vm.iconHealth == IconHealth.UNKNOWN -> onShowModule()
                             !warnSuppressed -> pendingRisky = 2
                             else -> showIcons = true
                         }
