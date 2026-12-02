@@ -8,7 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hfw.app.AppCatalog
+import dev.hfw.data.RemoveState
 import dev.hfw.app.BackupManager
+import dev.hfw.app.ExportFailure
+import dev.hfw.app.ExportResult
+import dev.hfw.app.ImportFailure
+import dev.hfw.app.ImportResult
 import dev.hfw.app.Services
 import dev.hfw.app.Syncer
 import dev.hfw.app.IconCodec
@@ -21,8 +26,10 @@ import dev.hfw.data.AppProfile
 import dev.hfw.data.AppSort
 import dev.hfw.data.BulkAction
 import dev.hfw.data.Caps
+import dev.hfw.data.IconHealth
+import dev.hfw.data.IconHealthResolver
+import dev.hfw.data.IconProbeInfo
 import dev.hfw.data.IconSize
-import dev.hfw.data.ModuleState
 import dev.hfw.data.ThemeMode
 import dev.hfw.data.UpdateState
 import dev.hfw.data.supported
@@ -74,11 +81,25 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var hookApi by mutableStateOf(0); private set
     var reloadState by mutableStateOf(""); private set
     var hooksOk by mutableStateOf(0); private set
+    /** Epoch ms when the module's hooks were installed in this boot's system_server; 0 when unknown or unreachable. */
+    var hookLoadedAt by mutableStateOf(0L); private set
+    /** The module was removed from here: the hook is still loaded but inert until the next boot. */
+    var hookRemoved by mutableStateOf(false); private set
+    var removeState by mutableStateOf<RemoveState>(RemoveState.Idle); private set
     var hooksProblems by mutableStateOf(0); private set
     var overlayBlocked by mutableStateOf(false); private set
     private var overlayLast = 0
     var pending by mutableStateOf(0); private set
-    var moduleState by mutableStateOf(ModuleState.UNKNOWN); private set
+    var iconHealth by mutableStateOf(if (Caps.icon) IconHealth.UNKNOWN else IconHealth.UNSUPPORTED); private set
+    var iconProbe by mutableStateOf<IconProbeInfo?>(null); private set
+    private var sepolicyVersion by mutableStateOf(0)
+    private var sepolicyPendingVersion by mutableStateOf(0)
+    val activeSepolicyVersion: Int
+        get() = sepolicyVersion.takeIf { it > 0 } ?: iconProbe?.takeIf { it.markerPresent }?.markerVersion ?: 0
+    val moduleUpdateAvailable: Boolean
+        get() = Caps.icon && link == Syncer.Link.ONLINE &&
+            activeSepolicyVersion in 1 until BuildConfig.BUNDLED_MODULE_VERSION &&
+            sepolicyPendingVersion < BuildConfig.BUNDLED_MODULE_VERSION
     var updateState by mutableStateOf(UpdateState.UNKNOWN); private set
     private var mismatchSinceMs = 0L
     private var mismatchTimeoutJob: Job? = null
@@ -165,37 +186,42 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.changes.collect { changes = it; rebuild(); pending = store.pendingCount }
         }
-        viewModelScope.launch { syncer.link.collect { link = it; updateUpdateState() } }
+        viewModelScope.launch { syncer.link.collect { link = it; updateUpdateState(); updateIconHealth() } }
         viewModelScope.launch {
             syncer.ping.collect { p ->
                 hookVersion = p?.hook ?: 0
                 hooksOk = p?.health?.optInt("ok") ?: 0
+                hookLoadedAt = p?.loadedAt ?: 0L
+                hookRemoved = p?.removed ?: false
                 hooksProblems = p?.health?.optInt("failed") ?: 0 // "missing" optional hooks simply do not exist on this Android version
                 updateUpdateState()
             }
         }
         viewModelScope.launch { syncer.hookApi.collect { hookApi = it; updateUpdateState() } }
         viewModelScope.launch { syncer.reload.collect { reloadState = it; updateUpdateState() } }
-        viewModelScope.launch { syncer.hookApps.collect { rebuild(); updateModuleState() } }
-        viewModelScope.launch { syncer.hookUserApps.collect { rebuild(); updateModuleState() } }
-        viewModelScope.launch { syncer.overlayBlocked.collect { overlayBlocked = it; updateModuleState() } }
-        viewModelScope.launch { syncer.overlayLast.collect { overlayLast = it; updateModuleState() } }
+        viewModelScope.launch { syncer.hookApps.collect { rebuild(); updateIconHealth() } }
+        viewModelScope.launch { syncer.hookUserApps.collect { rebuild(); updateIconHealth() } }
+        viewModelScope.launch { syncer.overlayBlocked.collect { overlayBlocked = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.overlayLast.collect { overlayLast = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.iconProbe.collect { iconProbe = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.sepolicyVersion.collect { sepolicyVersion = it; updateIconHealth() } }
+        viewModelScope.launch { syncer.sepolicyPendingVersion.collect { sepolicyPendingVersion = it; updateIconHealth() } }
         viewModelScope.launch { syncer.reverted.collect { if (it > 0) _messages.tryEmit(R.string.msg_reverted) } }
         refresh()
     }
 
-    private fun updateModuleState() {
-        val anyOk = syncer.hookApps.value.values.any { it.overlayStatus == Overlay.OK } ||
-            syncer.hookUserApps.value.values.any { m -> m.values.any { it.overlayStatus == Overlay.OK } }
-        val computed = when {
-            overlayBlocked || overlayLast == 2 -> ModuleState.MISSING
-            anyOk || overlayLast == 1 -> ModuleState.VERIFIED
-            else -> ModuleState.UNKNOWN
-        }
-        // Like Rebrand: the only proof is a real overlay attempt. Remember the outcome so a reboot does not forget it.
-        if (computed == ModuleState.VERIFIED) prefs.moduleVerified = true
-        else if (computed == ModuleState.MISSING) prefs.moduleVerified = false
-        moduleState = if (computed == ModuleState.UNKNOWN && prefs.moduleVerified) ModuleState.VERIFIED else computed
+    /** An installed module update waits for a reboot. A first install that is still blocked has its own state, [IconHealth.REBOOT_NEEDED]. */
+    val moduleRebootPending: Boolean
+        get() = Caps.icon && link == Syncer.Link.ONLINE && iconHealth != IconHealth.REBOOT_NEEDED &&
+            IconHealthResolver.moduleRebootPending(sepolicyPendingVersion, activeSepolicyVersion)
+
+    private fun updateIconHealth() {
+        iconHealth = IconHealthResolver.resolve(
+            supported = Caps.icon,
+            online = link == Syncer.Link.ONLINE,
+            probe = iconProbe,
+            installedThisBoot = sepolicyPendingVersion > 0,
+        )
     }
 
     private fun updateUpdateState() {
@@ -698,33 +724,62 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestSync() = syncer.syncAsync()
 
+    /** Settings -> Remove module. The result is shown by the UI as a written list of what is left to do by hand. */
+    fun removeModule() {
+        if (removeState == RemoveState.Running) return
+        removeState = RemoveState.Running
+        viewModelScope.launch {
+            removeState = withContext(Dispatchers.IO) { syncer.removeModule() }
+        }
+    }
+
+    fun dismissRemoveResult() {
+        if (removeState != RemoveState.Running) removeState = RemoveState.Idle
+    }
+
     fun exportBackup(uri: Uri, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 // The picked document can vanish or lose its permission: treat that as a failed export, not a crash.
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use {
-                        BackupManager.exportZip(store, it)
-                    } ?: false
-                }.getOrDefault(false)
+                        BackupManager.exportZip(store, it, BuildConfig.VERSION_NAME)
+                    } ?: ExportResult(ExportFailure.IO)
+                }.getOrDefault(ExportResult(ExportFailure.IO))
             }
-            _messages.tryEmit(if (ok) R.string.msg_backup_exported else R.string.msg_backup_export_failed)
-            onDone(ok)
+            _messages.tryEmit(
+                when (result.failure) {
+                    null -> R.string.msg_backup_exported
+                    ExportFailure.TOO_MANY_ENTRIES -> R.string.msg_backup_export_too_many
+                    ExportFailure.TOO_LARGE -> R.string.msg_backup_export_too_large
+                    ExportFailure.ICON_TOO_LARGE -> R.string.msg_backup_export_icon
+                    ExportFailure.IO -> R.string.msg_backup_export_failed
+                },
+            )
+            onDone(result.ok)
         }
     }
 
     fun importBackup(uri: Uri, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use {
                         BackupManager.importZip(store, it)
-                    } ?: false
-                }.getOrDefault(false)
+                    } ?: ImportResult(ImportFailure.NOT_A_BACKUP)
+                }.getOrDefault(ImportResult(ImportFailure.NOT_A_BACKUP))
             }
-            if (ok) refresh()
-            _messages.tryEmit(if (ok) R.string.msg_backup_imported else R.string.msg_backup_import_failed)
-            onDone(ok)
+            if (result.ok) refresh()
+            _messages.tryEmit(
+                when (result.failure) {
+                    null -> if (result.droppedIcons > 0) R.string.msg_backup_imported_partial else R.string.msg_backup_imported
+                    ImportFailure.NOT_A_BACKUP -> R.string.msg_backup_import_failed
+                    ImportFailure.NEWER_VERSION -> R.string.msg_backup_import_newer
+                    ImportFailure.TOO_LARGE -> R.string.msg_backup_import_large
+                    ImportFailure.WRITE_FAILED -> R.string.msg_backup_import_write
+                },
+            )
+            onDone(result.ok)
         }
     }
 

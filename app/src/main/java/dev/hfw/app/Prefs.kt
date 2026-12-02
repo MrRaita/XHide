@@ -28,10 +28,6 @@ class Prefs(ctx: Context) {
     var amoled: Boolean
         get() = sp.getBoolean("amoled", true)
         set(v) = sp.edit().putBoolean("amoled", v).apply()
-    /** The icon overlay path was seen working once (SELinux module present); cleared when the hook reports it blocked. */
-    var moduleVerified: Boolean
-        get() = sp.getBoolean("moduleVerified", false)
-        set(v) = sp.edit().putBoolean("moduleVerified", v).apply()
     /** Color of the custom palette (ARGB). Used when [palette] is -1. */
     var customColor: Int
         get() = sp.getInt("customColor", 0xFF4F7CAC.toInt())

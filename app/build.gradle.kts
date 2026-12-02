@@ -25,11 +25,33 @@ android {
         named("release") { java.directories.add("src/api102/java") }
     }
 
+    val versionFile = rootProject.file(".gradle/version_code.txt")
+    val baseVersionCode = 2
+    val isPackageBuild = gradle.startParameter.taskNames.any {
+        val name = it.substringAfterLast(':').lowercase()
+        name.startsWith("assemble") || name.startsWith("install") || name.startsWith("package") || name.startsWith("bundle")
+    }
+    // Order: explicit HFW_VERSION_CODE, then the CI run number (every Actions run starts from a clean checkout, so a counter file
+    // would restart at the same value each time), then the local counter in .gradle/version_code.txt (Termux and other dev builds).
+    val nextVersionCode = System.getenv("HFW_VERSION_CODE")?.toIntOrNull()
+        ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { it + 10 }
+        ?: run {
+            val prev = versionFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: baseVersionCode
+            if (isPackageBuild) {
+                val next = prev + 1
+                versionFile.parentFile.mkdirs()
+                versionFile.writeText(next.toString())
+                next
+            } else {
+                prev
+            }
+        }
+
     defaultConfig {
         applicationId = "dev.hfw"
         minSdk = 26 // lower bound required by libxposed API 101
         targetSdk = 36
-        versionCode = 2
+        versionCode = nextVersionCode
         versionName = "0.1.0"
     }
 
@@ -65,6 +87,12 @@ android {
                 ?: System.getenv("FADALIAS_CERT_SHA256")
                 ?: ""
             buildConfigField("String", "PINNED_CERT_SHA256", "\"$pinnedCert\"")
+            val sepolicyVersion = runCatching {
+                rootProject.file("sepolicy-module/module.prop").readLines()
+                    .firstOrNull { it.startsWith("versionCode=") }
+                    ?.substringAfter("versionCode=")?.trim()?.toIntOrNull()
+            }.getOrNull() ?: 2
+            buildConfigField("int", "BUNDLED_MODULE_VERSION", "$sepolicyVersion")
         }
     }
 

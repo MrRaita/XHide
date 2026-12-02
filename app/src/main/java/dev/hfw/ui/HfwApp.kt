@@ -204,6 +204,8 @@ fun HfwApp(vm: HfwViewModel) {
     LaunchedEffect(vm) {
         vm.messages.collect { res -> notify(context.getString(res)) }
     }
+    // the version is in the name: several copies may end up in Downloads, and the root manager shows the name when installing
+    val moduleFileName = "${dev.hfw.Identity.APP_NAME}-SELinux-module-v${dev.hfw.BuildConfig.BUNDLED_MODULE_VERSION}.zip"
     val saveModule = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -244,6 +246,7 @@ fun HfwApp(vm: HfwViewModel) {
             settingsState = settingsState,
             onOpenApp = { detailKey = it },
             onShowModule = { showModuleSheet = true },
+            onExportModule = { saveModule.launch(moduleFileName) },
             interactive = detailKey == null,
             holdOrder = detailKey != null || shownKey != null,
         )
@@ -318,7 +321,7 @@ fun HfwApp(vm: HfwViewModel) {
             },
             onInstall = {
                 showModuleSheet = false
-                saveModule.launch("${dev.hfw.Identity.APP_NAME}-SELinux-module.zip")
+                saveModule.launch(moduleFileName)
             },
             onDismiss = { showModuleSheet = false },
         )
@@ -339,6 +342,7 @@ private fun MainShell(
     settingsState: androidx.compose.foundation.lazy.LazyListState,
     onOpenApp: (String) -> Unit,
     onShowModule: () -> Unit,
+    onExportModule: () -> Unit,
     interactive: Boolean = true,
     holdOrder: Boolean = false,
 ) {
@@ -527,6 +531,7 @@ private fun MainShell(
                 when (MainTab.entries[page]) {
                     MainTab.HOME -> HomeScreen(
                         vm, homeState, onShowModule,
+                        onOpenSettings = { onTab(MainTab.SETTINGS) },
                         onOpenAppsFilter = { f ->
                             vm.query = ""
                             vm.clearFilters()
@@ -540,7 +545,7 @@ private fun MainShell(
                     MainTab.APPS -> CompositionLocalProvider(
                         LocalListTopPadding provides headerInset + with(density) { toolbarPx.toDp() },
                     ) { AppsScreen(vm, appsState, openApp, Modifier.fillMaxSize(), holdOrder = holdOrder) }
-                    MainTab.SETTINGS -> SettingsScreen(vm, settingsState, onShowModule, Modifier.fillMaxSize())
+                    MainTab.SETTINGS -> SettingsScreen(vm, settingsState, onShowModule, onExportModule, Modifier.fillMaxSize())
                 }
                 }
             }

@@ -95,6 +95,8 @@ internal object PackageEvents {
         registeredOn = context
         registered = true
         HealthLog.event("package events registered (allUsers=$allUsers)")
+        // The icon probe runs now, while the system boots, not after BOOT_COMPLETED: the SELinux module is applied before system_server starts.
+        Coordinator.ensureBootProbeAsync(context)
     }
 
     private fun handle(intent: Intent) {

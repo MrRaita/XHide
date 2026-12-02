@@ -100,7 +100,7 @@ import dev.hfw.HfwViewModel
 import dev.hfw.BuildConfig
 import dev.hfw.data.AppIconPreset
 import dev.hfw.data.Caps
-import dev.hfw.data.ModuleState
+import dev.hfw.data.IconHealth
 import dev.hfw.data.IconSize
 import dev.hfw.data.ThemeMode
 import dev.hfw.data.UpdateState
@@ -112,6 +112,7 @@ fun SettingsScreen(
     vm: HfwViewModel,
     listState: LazyListState,
     onShowModule: () -> Unit,
+    onExportModule: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -121,6 +122,8 @@ fun SettingsScreen(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importBackup(uri) }
     var confirmImport by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showIconDetails by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showRebootInfo by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmImport) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmImport = false },
@@ -134,6 +137,96 @@ fun SettingsScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { confirmImport = false }) { Text(stringResource(R.string.protected_cancel)) }
+            },
+        )
+    }
+    // 0 = closed, 1 = what will be removed, 2 = last confirmation
+    var removeStep by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(0) }
+    if (removeStep == 1) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removeStep = 0 },
+            title = { Text(stringResource(R.string.remove_confirm_title)) },
+            text = { Text(stringResource(R.string.remove_confirm_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 2 }) { Text(stringResource(R.string.remove_continue)) }
+            },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        removeStep = 0
+                        exportLauncher.launch("${dev.hfw.Identity.APP_NAME}-backup.zip")
+                    }) { Text(stringResource(R.string.remove_backup_first)) }
+                    androidx.compose.material3.TextButton(onClick = { removeStep = 0 }) { Text(stringResource(R.string.protected_cancel)) }
+                }
+            },
+        )
+    }
+    if (removeStep == 2) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removeStep = 0 },
+            title = { Text(stringResource(R.string.remove_last_title)) },
+            text = { Text(stringResource(R.string.remove_last_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 0; vm.removeModule() }) {
+                    Text(stringResource(R.string.remove_now), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { removeStep = 0 }) { Text(stringResource(R.string.protected_cancel)) }
+            },
+        )
+    }
+    when (val rs = vm.removeState) {
+        dev.hfw.data.RemoveState.Idle -> Unit
+        dev.hfw.data.RemoveState.Running -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.remove_running_title)) },
+            text = {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(stringResource(R.string.remove_running_body))
+                }
+            },
+            confirmButton = {},
+        )
+        is dev.hfw.data.RemoveState.Failed -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissRemoveResult() },
+            title = { Text(stringResource(R.string.remove_failed_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        when (rs.reason) {
+                            dev.hfw.data.RemoveFailure.UNREACHABLE -> R.string.remove_failed_unreachable
+                            dev.hfw.data.RemoveFailure.REFUSED -> R.string.remove_failed_refused
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissRemoveResult() }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+        is dev.hfw.data.RemoveState.Done -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissRemoveResult() },
+            title = { Text(stringResource(if (rs.report.clean) R.string.remove_done_title else R.string.remove_done_title_problems)) },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text(stringResource(R.string.remove_done_summary, rs.report.overlaysRemoved, rs.report.filesDeleted))
+                    if (!rs.report.settled) Text(stringResource(R.string.remove_problem_unsettled), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (rs.report.overlaysLeft > 0) Text(stringResource(R.string.remove_problem_overlays, rs.report.overlaysLeft), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (!rs.report.overlaysListed) Text(stringResource(R.string.remove_problem_unlisted), modifier = Modifier.padding(top = 8.dp))
+                    if (rs.report.filesLeft > 0) Text(stringResource(R.string.remove_problem_files, rs.report.filesLeft), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    if (!rs.localCleared) Text(stringResource(R.string.remove_problem_local), modifier = Modifier.padding(top = 8.dp))
+                    Text(stringResource(R.string.remove_steps_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+                    Text(stringResource(R.string.remove_step_1), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_step_2), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_step_3), modifier = Modifier.padding(top = 6.dp))
+                    Text(stringResource(R.string.remove_steps_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissRemoveResult() }) { Text(stringResource(android.R.string.ok)) }
             },
         )
     }
@@ -276,29 +369,79 @@ fun SettingsScreen(
             // ---- scope ----
             item(key = "scope") {
                 val showUpdate = vm.updateState != UpdateState.UNKNOWN
-                Group(R.string.group_scope, (if (Caps.icon) 3 else 2) + (if (showUpdate) 1 else 0)) {
+                Group(R.string.group_scope, (if (Caps.icon) 4 else 2) + (if (showUpdate) 1 else 0)) {
                     if (showUpdate) UpdateStatusRow(vm.updateState)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_system_name), stringResource(R.string.scope_system_sub), true)
                     InfoRow(Icons.Rounded.Tune, stringResource(R.string.scope_android_name), stringResource(R.string.scope_android_sub), true)
-                    if (Caps.icon) InfoRow(
-                        icon = Icons.Rounded.Security,
-                        title = stringResource(R.string.status_selinux),
-                        subtitle = stringResource(
-                            when (vm.moduleState) {
-                                ModuleState.VERIFIED -> R.string.status_installed
-                                ModuleState.MISSING -> R.string.status_missing
-                                ModuleState.UNKNOWN -> R.string.status_unverified
+                    if (Caps.icon) {
+                        val probe = vm.iconProbe
+                        val testedTime = if (probe != null && probe.ts > 0L) {
+                            android.text.format.DateUtils.getRelativeTimeSpanString(probe.ts, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+                        } else {
+                            stringResource(R.string.icon_test_state_unknown)
+                        }
+                        val sub = when {
+                            vm.moduleRebootPending -> stringResource(R.string.icon_health_update_reboot)
+                            vm.moduleUpdateAvailable -> stringResource(
+                                R.string.icon_health_update_available,
+                                vm.activeSepolicyVersion,
+                                BuildConfig.BUNDLED_MODULE_VERSION,
+                            )
+                            vm.iconHealth == IconHealth.WORKING -> stringResource(R.string.icon_health_working, testedTime)
+                            vm.iconHealth == IconHealth.MODULE_MISSING -> stringResource(R.string.icon_health_missing)
+                            vm.iconHealth == IconHealth.REBOOT_NEEDED -> stringResource(R.string.icon_health_reboot)
+                            vm.iconHealth == IconHealth.INSTALLED_INEFFECTIVE -> stringResource(R.string.icon_health_ineffective)
+                            vm.iconHealth == IconHealth.FAILED_OTHER -> stringResource(R.string.icon_health_failed, probe?.detail?.ifEmpty { null } ?: "error")
+                            else -> stringResource(R.string.icon_health_unknown)
+                        }
+                        InfoRow(
+                            icon = Icons.Rounded.Security,
+                            title = stringResource(R.string.status_selinux),
+                            subtitle = sub,
+                            ok = vm.iconHealth == IconHealth.WORKING && !vm.moduleUpdateAvailable && !vm.moduleRebootPending,
+                            onClick = {
+                                when {
+                                    vm.moduleRebootPending -> showRebootInfo = true
+                                    vm.moduleUpdateAvailable || vm.iconHealth == IconHealth.MODULE_MISSING -> onShowModule()
+                                    vm.iconHealth == IconHealth.REBOOT_NEEDED -> showRebootInfo = true
+                                    vm.iconHealth != IconHealth.UNSUPPORTED -> showIconDetails = true
+                                }
                             },
-                        ),
-                        ok = vm.moduleState == ModuleState.VERIFIED,
-                        onClick = if (vm.moduleState == ModuleState.VERIFIED) null else onShowModule,
-                    )
+                        )
+                        // always available, so the module can be installed, reinstalled or shared whatever the status says
+                        InfoRow(
+                            icon = Icons.Rounded.Download,
+                            title = stringResource(R.string.module_export_title),
+                            subtitle = stringResource(R.string.module_export_sub, BuildConfig.BUNDLED_MODULE_VERSION),
+                            ok = false,
+                            onClick = onExportModule,
+                        )
+                    }
                 }
             }
 
             // ---- diagnostics ----
             item(key = "diagnostics") {
-                Group(R.string.group_diag, 2) {
+                Group(R.string.group_diag, 3) {
+                    val loaded = vm.hookLoadedAt
+                    val hookSub = when {
+                        vm.hookRemoved -> stringResource(R.string.hook_row_removed)
+                        vm.link == dev.hfw.app.Syncer.Link.UNKNOWN -> stringResource(R.string.hook_row_checking)
+                        vm.link != dev.hfw.app.Syncer.Link.ONLINE -> stringResource(R.string.hook_row_offline)
+                        loaded > 0L -> stringResource(
+                            R.string.hook_row_loaded,
+                            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(loaded)),
+                            vm.hooksOk,
+                        )
+                        else -> stringResource(R.string.hook_row_loaded_unknown, vm.hooksOk)
+                    }
+                    InfoRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = stringResource(R.string.hook_row_title),
+                        subtitle = hookSub,
+                        ok = vm.link == dev.hfw.app.Syncer.Link.ONLINE && vm.hooksProblems == 0 && !vm.hookRemoved,
+                        onClick = { vm.refresh() },
+                    )
                     InfoRow(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(R.string.set_sync),
@@ -338,6 +481,19 @@ fun SettingsScreen(
                 }
             }
 
+            // ---- remove module ----
+            item(key = "remove") {
+                Group(R.string.group_remove, 1) {
+                    DangerRow(
+                        icon = Icons.Rounded.Warning,
+                        title = stringResource(R.string.remove_title),
+                        subtitle = stringResource(if (vm.hookRemoved) R.string.remove_sub_done else R.string.remove_sub),
+                        enabled = vm.link == dev.hfw.app.Syncer.Link.ONLINE && !vm.hookRemoved,
+                        onClick = { removeStep = 1 },
+                    )
+                }
+            }
+
             // ---- about ----
             item(key = "about") {
                 // Plain centred footer: app version and source link.
@@ -365,6 +521,70 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    if (showRebootInfo) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRebootInfo = false },
+            title = { Text(stringResource(R.string.status_selinux)) },
+            text = { Text(stringResource(if (vm.moduleRebootPending) R.string.icon_details_update_reboot_msg else R.string.icon_details_reboot_msg)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showRebootInfo = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
+    }
+    if (showIconDetails) {
+        val probe = vm.iconProbe
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val stateLine = stringResource(R.string.icon_details_state, vm.iconHealth.name)
+        val detailsText = if (probe == null) {
+            stateLine
+        } else {
+            val modeText = stringResource(if (probe.enforcing) R.string.icon_details_selinux_enforcing else R.string.icon_details_selinux_permissive)
+            val markerText = if (probe.markerPresent) {
+                stringResource(R.string.icon_details_marker_present, probe.markerVersion)
+            } else {
+                stringResource(R.string.icon_details_marker_absent)
+            }
+            val causeLine = stringResource(R.string.icon_details_cause, probe.cause)
+            val selinuxLine = stringResource(R.string.icon_details_selinux, modeText)
+            val markerLine = stringResource(R.string.icon_details_marker, markerText)
+            val bootLine = stringResource(R.string.icon_details_boot, probe.boot)
+            val testedLine = if (probe.ts > 0L) {
+                stringResource(R.string.icon_details_tested, java.text.DateFormat.getDateTimeInstance().format(java.util.Date(probe.ts)))
+            } else {
+                null
+            }
+            val detailLine = if (probe.detail.isNotEmpty()) stringResource(R.string.icon_details_detail, probe.detail) else null
+            listOfNotNull(stateLine, causeLine, selinuxLine, markerLine, bootLine, testedLine, detailLine).joinToString("\n")
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showIconDetails = false },
+            title = { Text(stringResource(R.string.icon_details_title)) },
+            text = {
+                Text(
+                    text = detailsText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("HFW Icon Health", detailsText))
+                        android.widget.Toast.makeText(context, context.getString(R.string.icon_details_copied), android.widget.Toast.LENGTH_SHORT).show()
+                        showIconDetails = false
+                    },
+                ) { Text(stringResource(R.string.icon_details_copy)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showIconDetails = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
     }
 }
 
@@ -520,6 +740,27 @@ private fun InfoRow(
                     tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
+        )
+    }
+}
+
+/** Like [InfoRow], but the title is in the error colour and the trailing icon is a warning: the one action here that deletes things. */
+@Composable
+private fun DangerRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    RowCard(onClick = if (enabled) onClick else null) {
+        SettingItem(
+            leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 1f else 0.4f)) },
+            headlineContent = {
+                Text(title, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 1f else 0.4f))
+            },
+            supportingContent = { Text(subtitle) },
+            trailingContent = {},
         )
     }
 }

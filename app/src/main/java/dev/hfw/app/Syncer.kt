@@ -1,5 +1,8 @@
 package dev.hfw.app
 
+import dev.hfw.data.IconProbeInfo
+import dev.hfw.data.RemoveFailure
+import dev.hfw.data.RemoveState
 import dev.hfw.state.AppRule
 import dev.hfw.state.Limits
 import dev.hfw.state.Request
@@ -12,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -42,6 +46,12 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
     private val _overlayLast = MutableStateFlow(0)
     /** 0 = no overlay attempt yet, 1 = the last attempt worked (module present), 2 = blocked by SELinux. */
     val overlayLast: StateFlow<Int> get() = _overlayLast
+    private val _iconProbe = MutableStateFlow<IconProbeInfo?>(null)
+    val iconProbe: StateFlow<IconProbeInfo?> get() = _iconProbe
+    private val _sepolicyVersion = MutableStateFlow(0)
+    val sepolicyVersion: StateFlow<Int> get() = _sepolicyVersion
+    private val _sepolicyPendingVersion = MutableStateFlow(0)
+    val sepolicyPendingVersion: StateFlow<Int> get() = _sepolicyPendingVersion
     private val _reload = MutableStateFlow("")
     /** Hook hot-reload state ("idle", "reloading", "ok", "failed", or "" if omitted by an older hook). */
     val reload: StateFlow<String> get() = _reload
@@ -97,16 +107,51 @@ class Syncer(private val store: RuleStore, private val client: HookClient) {
         refreshOverlaysLocked()
     }
 
+    /**
+     * "Remove module": the hook undoes everything and deletes its data, then the app's own copy is cleared to the same
+     * neutral state. Holds the sync lock so no queued edit can be pushed back in between.
+     */
+    suspend fun removeModule(): RemoveState = mutex.withLock {
+        when (val reply = client.uninstall()) {
+            null -> RemoveState.Failed(RemoveFailure.UNREACHABLE)
+            HookClient.RemoveReply.Refused -> RemoveState.Failed(RemoveFailure.REFUSED)
+            is HookClient.RemoveReply.Report -> {
+                val cleared = store.wipeLocal()
+                client.ping()?.let { _ping.value = it }
+                refreshOverlaysLocked()
+                RemoveState.Done(reply.report, cleared)
+            }
+        }
+    }
+
     private fun refreshOverlaysLocked() {
         client.stateGet()?.let {
             _hookApps.value = it.apps
             _hookUserApps.value = it.icons
         }
-        client.status()?.let {
-            _overlayBlocked.value = it.optBoolean("overlayBlocked", false)
-            _overlayLast.value = it.optInt("overlayLast", 0)
-            _reload.value = it.optString("reload", "")
-            _hookApi.value = it.optInt("api", 0)
+        client.status()?.let { applyStatusJson(it) }
+    }
+
+    private fun applyStatusJson(o: JSONObject) {
+        _overlayBlocked.value = o.optBoolean("overlayBlocked", false)
+        _overlayLast.value = o.optInt("overlayLast", 0)
+        _reload.value = o.optString("reload", "")
+        _hookApi.value = o.optInt("api", 0)
+        o.optJSONObject("sepolicy")?.let { s ->
+            _sepolicyVersion.value = if (s.optBoolean("present", false)) s.optInt("version", 0) else 0
+            _sepolicyPendingVersion.value = s.optInt("pendingVersion", 0)
+        }
+        _iconProbe.value = o.optJSONObject("iconProbe")?.let { p ->
+            IconProbeInfo(
+                state = p.optString("state", "unknown"),
+                cause = p.optString("cause", "other"),
+                ts = p.optLong("ts", 0L),
+                boot = p.optInt("boot", 0),
+                enforcing = p.optBoolean("enforcing", true),
+                detail = p.optString("detail", ""),
+                markerPresent = p.optBoolean("marker", false),
+                markerVersion = p.optInt("markerVersion", 0),
+            )
         }
     }
 

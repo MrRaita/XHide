@@ -181,6 +181,7 @@ internal object Notifier {
         post(impl, RECONCILIATION_DELAY_MS) {
             val snap = StateStore.snapshot
             val ctx = Runtime.contextOf(impl)
+            if (ctx != null) Coordinator.ensureBootProbeAsync(ctx)
             val be = Runtime.be()
             val hideSupported = android.os.Build.VERSION.SDK_INT >= 30
             if (hideSupported) {

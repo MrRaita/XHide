@@ -3,17 +3,22 @@ package dev.hfw.core
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.UserHandle
+import android.provider.Settings
 import dev.hfw.Identity
 import dev.hfw.data.DurableFiles
 import dev.hfw.state.IconColors
 import dev.hfw.state.Limits
 import dev.hfw.state.Overlay
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * system_server only. Custom icons are FabricatedOverlays (runtime resource overlays) on the target app's launcher
@@ -25,6 +30,17 @@ import java.io.File
  */
 internal class IconOverlays {
     class Outcome(val status: Int, val rev: Long)
+
+    data class ProbeReport(
+        val state: String,
+        val cause: String,
+        val ts: Long,
+        val boot: Int,
+        val enforcing: Boolean,
+        val detail: String,
+        val markerPresent: Boolean = false,
+        val markerVersion: Int = 0,
+    )
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= 34
 
@@ -115,6 +131,7 @@ internal class IconOverlays {
         if (!supported) return Outcome(Overlay.UNSUPPORTED, 0L)
         val a = api ?: return Outcome(Overlay.UNSUPPORTED, 0L)
         if (blocked) return Outcome(Overlay.BLOCKED, 0L)
+        if (StateStore.wiped) return Outcome(Overlay.FAILED, 0L) // the module was removed: never write into its directory again
         val identity = Binder.clearCallingIdentity()
         try {
             val om = overlayManager(ctx) ?: run {
@@ -315,6 +332,215 @@ internal class IconOverlays {
             fds.forEach { runCatching { it.close() } }
         }
     }
+
+    /**
+     * Checks the SELinux module's boot marker (`/data/system/hfw/sepolicy_ready` vs `/proc/sys/kernel/random/boot_id`)
+     * and runs a one-shot file-descriptor FRRO probe against [Identity.PACKAGE]'s `drawable/hfw_probe`.
+     */
+    fun probe(ctx: Context, userId: Int): ProbeReport {
+        val now = System.currentTimeMillis()
+        val boot = bootCount(ctx)
+        val enforcing = isSELinuxEnforced()
+        val (markerPresent, markerVersion) = readModuleMarker()
+        if (!supported) return ProbeReport("unknown", "other", now, boot, enforcing, "Android 14+ required", markerPresent, markerVersion)
+        val a = api ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay API unavailable", markerPresent, markerVersion)
+        val om = overlayManager(ctx) ?: return ProbeReport("failed", "other", now, boot, enforcing, "Overlay service unavailable", markerPresent, markerVersion)
+
+        val pkg = Identity.PACKAGE
+        val ovName = "hfw_probe"
+        val dir = iconDir()
+        val file = File(dir, "hfw_probe.png")
+        val identity = Binder.clearCallingIdentity()
+        try {
+            dir.mkdirs()
+            dir.setExecutable(true, false)
+            val png = probeRedPng()
+            DurableFiles.writeAtomically(file.path, png, worldReadable = true)
+
+            val id = register(a, om, pkg, ovName, listOf("$pkg:drawable/hfw_probe"), file, listOf(null))
+            val tx = a.txBuilderCtor.newInstance()
+            a.txSetEnabled.invoke(tx, id, true, userId)
+            a.commit.invoke(om, a.txBuild.invoke(tx))
+
+            val active = if (a.getInfo != null && a.isEnabled != null) {
+                val info = a.getInfo.invoke(om, id, UserHandle.getUserHandleForUid(userId * 100_000))
+                info != null && (a.isEnabled.invoke(info) as Boolean)
+            } else {
+                true
+            }
+            if (!active) {
+                val avc = if (enforcing) readAvcSnippet() else null
+                val cause = if (avc != null) "selinux" else "other"
+                val detail = (avc ?: "Overlay not active (no idmap)").take(200)
+                return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail, markerPresent, markerVersion)
+            }
+            lastResult = 1
+            return ProbeReport("ok", "none", now, boot, enforcing, "", markerPresent, markerVersion)
+        } catch (t: Throwable) {
+            val err = root(t)
+            val sig = isSelinuxSignature(t, err)
+            val cause = if (enforcing && sig) "selinux" else "other"
+            val avc = if (cause == "selinux") readAvcSnippet() else null
+            if (cause == "selinux") lastResult = 2
+            val detail = (avc ?: err).take(200)
+            return ProbeReport(if (cause == "selinux") "blocked" else "failed", cause, now, boot, enforcing, detail, markerPresent, markerVersion)
+        } finally {
+            unregisterByName(a, om, ovName)
+            runCatching { file.delete() }
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    /**
+     * Null when the services the probe needs exist yet; otherwise why not. The probe runs while the system is still booting,
+     * so "not ready" must never be mistaken for "SELinux blocks it".
+     */
+    fun notReadyReason(ctx: Context): String? {
+        if (overlayManager(ctx) == null) return "overlay service not ready"
+        return try {
+            ctx.packageManager.getApplicationInfo(Identity.PACKAGE, 0)
+            null
+        } catch (_: PackageManager.NameNotFoundException) {
+            "${Identity.APP_NAME} package not scanned yet"
+        } catch (t: Throwable) {
+            "package manager not ready: ${root(t)}".take(200)
+        }
+    }
+
+    /** A report with the current boot, SELinux mode and module marker filled in. */
+    fun report(ctx: Context, state: String, cause: String, detail: String): ProbeReport {
+        val (markerPresent, markerVersion) = readModuleMarker()
+        return ProbeReport(state, cause, System.currentTimeMillis(), bootCount(ctx), isSELinuxEnforced(), detail.take(200), markerPresent, markerVersion)
+    }
+
+    /** Returns `(presentForCurrentBoot, moduleVersionCode)` from `/data/system/hfw/sepolicy_ready`. */
+    fun readModuleMarker(): Pair<Boolean, Int> = readMarkerFile("sepolicy_ready")
+
+    /** Returns `(activePresent, activeVersion, pendingInstallVersion)` for the current boot. */
+    fun readModuleStatus(): Triple<Boolean, Int, Int> {
+        val (activePresent, activeVersion) = readMarkerFile("sepolicy_ready")
+        val (pendingPresent, pendingVersion) = readMarkerFile("sepolicy_installed")
+        return Triple(activePresent, activeVersion, if (pendingPresent) pendingVersion else 0)
+    }
+
+    private fun readMarkerFile(name: String): Pair<Boolean, Int> = runCatching {
+        val marker = File(StateStore.dir, name)
+        if (!marker.isFile) return@runCatching false to 0
+        val parts = marker.readText().trim().split(':', limit = 2)
+        val ver = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val markerBootId = parts.getOrNull(1)?.trim().orEmpty()
+        val currentBootId = File("/proc/sys/kernel/random/boot_id").readText().trim()
+        (markerBootId.isNotEmpty() && markerBootId == currentBootId) to ver
+    }.getOrDefault(false to 0)
+
+    fun clearProbe(ctx: Context) {
+        val a = api ?: return
+        val om = overlayManager(ctx) ?: return
+        val identity = Binder.clearCallingIdentity()
+        try {
+            unregisterByName(a, om, "hfw_probe")
+        } finally {
+            runCatching { File(iconDir(), "hfw_probe.png").delete() }
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    /** [checked] is false when the overlay list could not be read on this Android version (then [found] says nothing). */
+    class Sweep(val found: Int, val removed: Int, val checked: Boolean)
+
+    /**
+     * Removal safety net: unregisters every overlay named `hfw_*` that is still registered for one of [targets], including
+     * ones the ledger lost track of. Best effort through the OverlayManager API; never throws.
+     */
+    fun sweepLeftovers(ctx: Context, targets: Collection<String>): Sweep {
+        val a = api ?: return Sweep(0, 0, false)
+        val om = overlayManager(ctx) ?: return Sweep(0, 0, false)
+        val identity = Binder.clearCallingIdentity()
+        try {
+            val list = om.javaClass.getMethod("getOverlayInfosForTarget", String::class.java, UserHandle::class.java)
+            val infoClass = Class.forName("android.content.om.OverlayInfo")
+            val getId = infoClass.getMethod("getOverlayIdentifier")
+            val user = android.os.Process.myUserHandle()
+            val found = LinkedHashMap<String, String>() // overlay name -> owning package
+            for (target in targets) {
+                val infos = runCatching { list.invoke(om, target, user) as? List<*> }.getOrNull() ?: continue
+                for (info in infos) {
+                    if (info == null) continue
+                    val id = runCatching { getId.invoke(info) }.getOrNull() ?: continue
+                    val name = runCatching { id.javaClass.getMethod("getOverlayName").invoke(id) as? String }.getOrNull() ?: continue
+                    val pkg = runCatching { id.javaClass.getMethod("getPackageName").invoke(id) as? String }.getOrNull() ?: continue
+                    if (name.startsWith("hfw_")) found[name] = pkg
+                }
+            }
+            var removed = 0
+            for ((name, pkg) in found) {
+                val ok = runCatching {
+                    val id = a.idCtor.newInstance(pkg, name)
+                    val tx = a.txBuilderCtor.newInstance()
+                    a.txUnregister.invoke(tx, id)
+                    a.commit.invoke(om, a.txBuild.invoke(tx))
+                }.isSuccess
+                if (ok) removed++
+            }
+            return Sweep(found.size, removed, true)
+        } catch (t: Throwable) {
+            HealthLog.event("overlay sweep unavailable: ${root(t)}")
+            return Sweep(0, 0, false)
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    private fun unregisterByName(a: Api, om: Any, ovName: String) {
+        runCatching {
+            val id = a.idCtor.newInstance("android", ovName)
+            val tx = a.txBuilderCtor.newInstance()
+            a.txUnregister.invoke(tx, id)
+            a.commit.invoke(om, a.txBuild.invoke(tx))
+        }
+    }
+
+    private fun probeRedPng(): ByteArray {
+        val bmp = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.RED)
+        return ByteArrayOutputStream().use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bmp.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun bootCount(ctx: Context): Int =
+        runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
+
+    private fun isSELinuxEnforced(): Boolean =
+        runCatching { Class.forName("android.os.SELinux").getMethod("isSELinuxEnforced").invoke(null) as Boolean }.getOrDefault(true)
+
+    private fun isSelinuxSignature(t: Throwable, rootMsg: String): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is android.os.DeadObjectException || cur is SecurityException) return true
+            cur = cur.cause.takeIf { it !== cur }
+        }
+        val lower = rootMsg.lowercase()
+        return "deadobject" in lower || "unable to open" in lower || "commit failed" in lower ||
+            "securityexception" in lower || "permission denied" in lower || "idmap" in lower
+    }
+
+    /** Best-effort diagnostic snippet from recent audit logs; never affects classification if unreadable. */
+    private fun readAvcSnippet(): String? = runCatching {
+        val proc = ProcessBuilder("logcat", "-d", "-t", "40", "-b", "main,system,kernel", "auditd:I", "*:S")
+            .redirectErrorStream(true)
+            .start()
+        if (!proc.waitFor(300, TimeUnit.MILLISECONDS)) {
+            proc.destroyForcibly()
+            return@runCatching null
+        }
+        val lines = proc.inputStream.bufferedReader().readLines()
+        lines.lastOrNull { line ->
+            "avc:" in line && ("idmap" in line || "fabricated" in line || Identity.STATE_DIR in line)
+        }?.substringAfter("avc:")?.trim()?.let { "avc: $it" }?.take(200)
+    }.getOrNull()
 
     private fun root(t: Throwable): String {
         var c: Throwable = t

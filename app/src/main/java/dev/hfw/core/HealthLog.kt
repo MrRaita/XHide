@@ -34,6 +34,15 @@ internal object HealthLog {
 
     fun resetHooks() = synchronized(hooks) { hooks.clear() }
 
+    /**
+     * When the hooks were last installed in this system_server (epoch ms, 0 = never). Lives in memory only, so it is
+     * per boot by construction and costs nothing: the manager reads it with the ping it sends anyway.
+     */
+    @Volatile var loadedAt = 0L
+        private set
+
+    fun markLoaded() { loadedAt = System.currentTimeMillis() }
+
     fun hook(name: String, status: String) = synchronized(hooks) {
         // A real hook beats a "missing" alternative: several Android versions are tried under the same name.
         if (hooks[name] != OK) hooks[name] = status

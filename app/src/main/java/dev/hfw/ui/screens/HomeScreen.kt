@@ -74,6 +74,7 @@ import dev.hfw.data.ActivityKind
 import dev.hfw.data.AppFilter
 import dev.hfw.data.AppItem
 import dev.hfw.data.Caps
+import dev.hfw.data.IconHealth
 import dev.hfw.data.UpdateState
 import dev.hfw.ui.components.AppIcon
 import dev.hfw.ui.components.HookStatusBadge
@@ -95,6 +96,7 @@ fun HomeScreen(
     vm: HfwViewModel,
     listState: LazyListState,
     onShowModule: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenAppsFilter: (AppFilter?) -> Unit,
     onOpenApp: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +113,7 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "status") { StatusCard(vm, active, onShowModule, Modifier.staggerIn(0, listState)) }
+        item(key = "status") { StatusCard(vm, active, onShowModule, onOpenSettings, Modifier.staggerIn(0, listState)) }
         item(key = "stats") { StatGrid(vm, onOpenAppsFilter, listState) }
         item(key = "launcher") { LauncherCard(vm, Modifier.staggerIn(3, listState)) }
         item(key = "recent") { RecentCard(vm, onOpenApp, Modifier.staggerIn(4, listState)) }
@@ -122,10 +124,10 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Unit, modifier: Modifier) {
+private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Unit, onOpenSettings: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val online = vm.link == Syncer.Link.ONLINE
-    val good = online && vm.hooksProblems == 0 && !vm.restartNeeded
+    val good = online && vm.hooksProblems == 0 && !vm.restartNeeded && !vm.hookRemoved
     // true = working, false = needs attention, null = still checking
     val state: Boolean? = if (vm.link == Syncer.Link.UNKNOWN) null else good
 
@@ -142,6 +144,7 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
     val dot by animateColorAsState(dotTarget, spec, label = "statusDot")
 
     val title = when {
+        vm.hookRemoved -> R.string.hero_removed
         vm.link == Syncer.Link.UNKNOWN -> R.string.hero_checking
         vm.link == Syncer.Link.REJECTED -> R.string.hero_rejected
         vm.link != Syncer.Link.ONLINE -> R.string.hero_offline
@@ -151,6 +154,7 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active
     }
     val sub = when {
+        vm.hookRemoved -> R.string.hero_removed_sub
         vm.link == Syncer.Link.UNKNOWN -> R.string.hero_checking_sub
         vm.link == Syncer.Link.REJECTED -> R.string.hero_rejected_sub
         vm.link != Syncer.Link.ONLINE -> R.string.hero_offline_sub
@@ -162,8 +166,16 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
         else -> R.string.hero_active_sub
     }
 
+    // UNKNOWN (no result yet, hook offline) is not an alarm: only a measured failure is
+    val iconsInactive = Caps.icon && vm.iconCount > 0 && online &&
+        vm.iconHealth != IconHealth.WORKING && vm.iconHealth != IconHealth.UNKNOWN
+    val cardClick: (() -> Unit)? = when {
+        vm.moduleUpdateAvailable -> onShowModule
+        iconsInactive -> onOpenSettings
+        else -> null
+    }
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(if (cardClick != null) Modifier.clickable(onClick = cardClick) else Modifier),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
     ) {
@@ -204,12 +216,42 @@ private fun StatusCard(vm: HfwViewModel, active: Boolean, onShowModule: () -> Un
                 AnimatedVisibility(visible = state == null) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
-                if (Caps.icon && vm.moduleState == dev.hfw.data.ModuleState.MISSING && online) {
+                if (iconsInactive) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_icons_inactive),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (Caps.icon && vm.iconHealth == IconHealth.MODULE_MISSING && online) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = onShowModule,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     ) { Text(stringResource(R.string.home_install_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                } else if (vm.moduleRebootPending) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_module_reboot),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                } else if (vm.moduleUpdateAvailable) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.home_module_update),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FilledTonalButton(
+                        onClick = onShowModule,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    ) { Text(stringResource(R.string.home_update_module), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
                 }
                 if (vm.pending > 0) {
                     Spacer(Modifier.height(8.dp))

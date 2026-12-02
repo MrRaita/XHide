@@ -146,7 +146,7 @@ object ModuleCache {
     }
 
     private fun persistNow() {
-        if (!persistedLoaded) return
+        if (!persistedLoaded || StateStore.wiped) return
         synchronized(persistLock) {
             try {
                 val snapshot = HashMap(apkModuleCache)

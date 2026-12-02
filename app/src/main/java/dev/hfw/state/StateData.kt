@@ -43,6 +43,18 @@ object HideScope {
     const val ALL = LAUNCHER or SUGGESTIONS or SHORTCUT_CONFIGS or SHORTCUTS or INTENT_CHOOSER or SHARE_TARGETS or WIDGETS or NOTIFICATIONS
 }
 
+/** What a removed module leaves behind: every feature off, no rules. Nothing is hidden, renamed or re-iconed. */
+fun neutralState() = StateData(
+    autoHide = false,
+    autoHideClone = false,
+    hideIntentChooser = false,
+    hideShortcuts = false,
+    hideShortcutConfigs = false,
+    hideShareTargets = false,
+    hideWidgets = false,
+    hideNotifications = false,
+)
+
 data class StateData(
     val rev: Long = 0L,
     val autoHide: Boolean = true,

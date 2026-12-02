@@ -70,7 +70,7 @@ import dev.hfw.HfwViewModel
 import dev.hfw.data.AppItem
 import dev.hfw.data.AppProfile
 import dev.hfw.data.Caps
-import dev.hfw.data.ModuleState
+import dev.hfw.data.IconHealth
 import dev.hfw.state.Overlay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -350,16 +350,15 @@ fun DetailScreen(
                     title = stringResource(R.string.action_icon),
                     subtitle = when {
                         app.lookProtected -> stringResource(R.string.action_protected)
-                        vm.moduleState == ModuleState.MISSING -> stringResource(R.string.action_icon_needs_module)
-                        app.iconChanged && app.iconStatus == Overlay.OK -> stringResource(R.string.action_icon_custom)
                         app.iconChanged && (app.iconStatus == Overlay.FAILED || app.iconStatus == Overlay.BLOCKED) -> stringResource(R.string.action_icon_failed)
+                        app.iconChanged && (vm.iconHealth == IconHealth.UNKNOWN || vm.iconHealth == IconHealth.REBOOT_NEEDED) -> stringResource(R.string.icon_status_waiting)
+                        app.iconChanged && app.iconStatus == Overlay.OK -> stringResource(R.string.icon_status_verified)
                         app.iconChanged -> stringResource(R.string.action_icon_pending)
                         else -> stringResource(R.string.action_icon_default)
                     },
                     onClick = {
                         when {
                             app.lookProtected -> Unit
-                            vm.moduleState == ModuleState.MISSING -> onShowModule()
                             !warnSuppressed -> pendingRisky = 2
                             else -> showIcons = true
                         }
@@ -488,6 +487,8 @@ fun DetailScreen(
             },
             onReset = { vm.resetIcon(app, applyAll) },
             onDismiss = { showIcons = false },
+            needsModuleBanner = vm.iconHealth == IconHealth.MODULE_MISSING || vm.iconHealth == IconHealth.INSTALLED_INEFFECTIVE,
+            onSetupModule = onShowModule,
         )
     }
 }

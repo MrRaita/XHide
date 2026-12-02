@@ -76,6 +76,16 @@ Names and icons work like hiding: set them globally or per profile, and reset th
 
 If needed, remove `/data/system/hfw/` to clear hook state.
 
+## Removing HFW
+
+Do not just uninstall: custom icons are system overlays and stay on the phone until they are unregistered.
+
+1. Optional: **Settings → Back up**, to keep your rules.
+2. **Settings → Remove module**. Icons, names and hidden apps go back to normal and the module's data in `/data/system/hfw/` is deleted. The module stays loaded but inert until the next boot.
+3. Remove the SELinux rule module in your root manager, if you installed it.
+4. Disable HFW in LSPosed/Vector, or uninstall the app.
+5. Reboot.
+
 ## Build from Source
 
 Requires **JDK 21** and **Android SDK (Platform 37)**.

@@ -177,12 +177,36 @@ fun IconPickerSheet(
     onGallery: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    needsModuleBanner: Boolean = false,
+    onSetupModule: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             modifier = Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (needsModuleBanner) {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.icon_banner_need_module),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        TextButton(onClick = { onDismiss(); onSetupModule() }) {
+                            Text(stringResource(R.string.icon_banner_setup))
+                        }
+                    }
+                }
+            }
             Text(
                 text = stringResource(R.string.icon_picker_title),
                 style = MaterialTheme.typography.titleLarge,
