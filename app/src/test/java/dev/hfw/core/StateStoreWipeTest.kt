@@ -6,13 +6,34 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
 import org.junit.Test
+import org.junit.runners.MethodSorters
 import java.io.File
 import java.nio.file.Files
 
+/** The store is a singleton and "wiped" is deliberately one-way within a process, so the order is fixed: the removal test runs last. */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class StateStoreWipeTest {
-    /** One test only: the store is a singleton and "wiped" is deliberately one-way within a process. */
-    @Test fun removalPublishesNeutralStateThenDeletesEverythingButTheModuleMarkers() {
+    @Test fun a_unreadableStateAndBackupStartFromDefaultsAndKeepTheBrokenFiles() {
+        val dir = Files.createTempDirectory("hfw-hook-bad").toFile()
+        try {
+            StateStore.dir = dir.path
+            File(dir, "state").writeText("{ not json")
+            File(dir, "state.bak").writeText("also broken")
+            val loaded = StateStore.load()
+            assertEquals("default", StateStore.loadedFrom)
+            assertTrue(loaded.hide.isEmpty())
+            // nothing is overwritten with defaults: the broken files stay around for inspection
+            assertTrue(File(dir, "state.corrupt").isFile)
+            assertTrue(File(dir, "state.bak.corrupt").isFile)
+            assertFalse(File(dir, "state").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun b_removalPublishesNeutralStateThenDeletesEverythingButTheModuleMarkers() {
         val dir = Files.createTempDirectory("hfw-hook").toFile()
         try {
             StateStore.dir = dir.path

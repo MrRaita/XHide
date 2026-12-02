@@ -11,6 +11,7 @@ import dev.hfw.state.Overlay
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,7 +41,13 @@ internal object Coordinator {
     private val bootProbeScheduled = AtomicBoolean(false)
 
     /** Supervisor: runs the attempts and their retries, one at a time. The probe itself runs on [probeWorker] so it can be abandoned on a timeout. */
-    private val probeScheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hfw-probe").apply { isDaemon = true } }
+    // Both pools let their threads die when idle: on a hot reload this object is loaded again by a new class loader, and the old
+    // generation's pools must not leave a parked thread behind for every reload (the module is never told to shut them down).
+    private val probeScheduler = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "hfw-probe").apply { isDaemon = true } }.apply {
+        setKeepAliveTime(20, TimeUnit.SECONDS)
+        allowCoreThreadTimeOut(true)
+        executeExistingDelayedTasksAfterShutdownPolicy = false
+    }
     private val probeWorker = Executors.newCachedThreadPool { r -> Thread(r, "hfw-probe-io").apply { isDaemon = true } }
 
     @Volatile
@@ -263,6 +270,7 @@ internal object Coordinator {
         var sweepFound = 0
         var sweepRemoved = 0
         var checked = false
+        var stillRegisteredPlanned = 0
         val ctx = Runtime.contextOf(impl)
         if (ctx != null) {
             overlayLock.withLock {
@@ -280,10 +288,16 @@ internal object Coordinator {
                 sweepFound = s.found
                 sweepRemoved = s.removed
                 checked = s.checked
+                // planned removals the queued job did not manage (it logs and swallows errors): the sweep found them still registered
+                val planned = u.overlayRemove.map { overlays.overlayName(it) } + u.overlayRemoveUsers.map { (uid, pkg) -> overlays.overlayName(pkg, uid) }
+                stillRegisteredPlanned = planned.count { it in s.foundNames }
             }
         }
         val overlaysLeft = sweepFound - sweepRemoved
-        val overlaysRemoved = u.overlayRemove.size + u.overlayRemoveUsers.size + sweepRemoved
+        // Confirmed removals: what the ledger planned minus what was still there afterwards, plus what the sweep removed itself.
+        // When the overlay list could not be read nothing can be confirmed, so the planned number is reported and the UI says it is unverified.
+        val planned = u.overlayRemove.size + u.overlayRemoveUsers.size
+        val overlaysRemoved = if (checked) planned - stillRegisteredPlanned + sweepRemoved else planned + sweepRemoved
         val (deleted, filesLeft) = StateStore.wipeFiles()
         HealthLog.event("removal: $overlaysRemoved overlays removed ($overlaysLeft left, listed=$checked), $deleted files deleted ($filesLeft left)")
         return JSONObject()

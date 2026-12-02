@@ -11,6 +11,7 @@ internal object Slices {
     private const val KIND_GETTER = 1
     private const val KIND_FIELD_M = 2
     private const val KIND_FIELD_PLAIN = 3
+    private val rebuildFailureLogged = java.util.concurrent.atomic.AtomicBoolean(false)
     private val activityInfoAccessCache = ConcurrentHashMap<Class<*>, Int>()
     fun list(result: Any): List<*>? {
         if (result is List<*>) return result
@@ -35,7 +36,9 @@ internal object Slices {
             try {
                 be.setObjectField(original, "mList", items)
                 original
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                // Handing back the original means the unfiltered list is returned: say so once, never silently.
+                if (rebuildFailureLogged.compareAndSet(false, true)) HealthLog.event("could not rebuild filtered list (${original.javaClass.name}); hidden entries may leak", t)
                 original
             }
         }

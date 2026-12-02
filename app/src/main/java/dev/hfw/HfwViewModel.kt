@@ -293,7 +293,9 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
                 rebuild()
                 loaded = true
             } catch (_: Throwable) {
-                // Keep UI responsive; next manual/sync refresh can retry cleanly.
+                // Keep the UI responsive and say so: without this the first load would stay on the loading state for good.
+                _messages.tryEmit(R.string.msg_refresh_failed)
+                loaded = true
             } finally {
                 refreshing = false
             }
@@ -573,12 +575,14 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
                 bmp?.let { IconCodec.encodePng(it, prefs.iconSize.px) }
             }
             if (png == null) { _messages.tryEmit(R.string.msg_icon_unreadable); return@launch }
-            var any = false
+            // One batch for every profile: either all of them change or none does (and the hook is told once).
+            val ops = ArrayList<Op>()
+            val icons = ArrayList<Pair<String, ByteArray>>()
             for (t in targets(item, allProfiles)) {
-                val rev = store.nextIconRev(t.pkg, t.userId)
-                if (apply(listOf(Op.Icon(t.pkg, rev, t.userId)), "${t.userId}:${t.pkg}" to png)) any = true
+                ops.add(Op.Icon(t.pkg, store.nextIconRev(t.pkg, t.userId), t.userId))
+                icons.add("${t.userId}:${t.pkg}" to png)
             }
-            if (any) {
+            if (apply(ops, extraIcons = icons)) {
                 log(ActivityKind.ICON_CHANGED, item)
                 watchOverlay()
             }
@@ -745,7 +749,7 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 // The picked document can vanish or lose its permission: treat that as a failed export, not a crash.
                 runCatching {
-                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use {
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use {
                         BackupManager.exportZip(store, it, BuildConfig.VERSION_NAME)
                     } ?: ExportResult(ExportFailure.IO)
                 }.getOrDefault(ExportResult(ExportFailure.IO))

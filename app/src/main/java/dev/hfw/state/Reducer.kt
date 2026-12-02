@@ -258,6 +258,9 @@ class Diff(
                 if (old.apps[p]?.label != new.apps[p]?.label) names.add(p)
                 if ((old.apps[p]?.iconRev ?: 0L) != (new.apps[p]?.iconRev ?: 0L)) icons.add(p)
             }
+            // Only flags that can flip LAUNCHER or WIDGETS visibility need the "every detected module may flip" pass. The other
+            // default scopes (shortcuts, shortcut configs, chooser, share targets, notifications) are applied when they are queried;
+            // Coordinator has no launcher signal for them, so listing them here would only cost work.
             val autoChanged = old.autoHide != new.autoHide || old.autoHideClone != new.autoHideClone ||
                 old.hideWidgets != new.hideWidgets
             return Diff(hide, autoChanged, names, icons, nameUsers, iconUsers)

@@ -25,27 +25,11 @@ android {
         named("release") { java.directories.add("src/api102/java") }
     }
 
-    val versionFile = rootProject.file(".gradle/version_code.txt")
-    val baseVersionCode = 2
-    val isPackageBuild = gradle.startParameter.taskNames.any {
-        val name = it.substringAfterLast(':').lowercase()
-        name.startsWith("assemble") || name.startsWith("install") || name.startsWith("package") || name.startsWith("bundle")
-    }
-    // Order: explicit HFW_VERSION_CODE, then the CI run number (every Actions run starts from a clean checkout, so a counter file
-    // would restart at the same value each time), then the local counter in .gradle/version_code.txt (Termux and other dev builds).
+    // One scheme for every builder (CI, Termux, Android Studio): minutes since 2026-01-01 UTC. It only ever grows, so a local
+    // build installed after a CI build (or the other way round) is always an upgrade, never a refused downgrade.
+    // HFW_VERSION_CODE still wins when a build needs a fixed number.
     val nextVersionCode = System.getenv("HFW_VERSION_CODE")?.toIntOrNull()
-        ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { it + 10 }
-        ?: run {
-            val prev = versionFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: baseVersionCode
-            if (isPackageBuild) {
-                val next = prev + 1
-                versionFile.parentFile.mkdirs()
-                versionFile.writeText(next.toString())
-                next
-            } else {
-                prev
-            }
-        }
+        ?: ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt().coerceAtLeast(1)
 
     defaultConfig {
         applicationId = "dev.hfw"

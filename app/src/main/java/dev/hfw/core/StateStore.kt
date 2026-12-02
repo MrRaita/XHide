@@ -63,11 +63,26 @@ internal object StateStore {
         val now = System.currentTimeMillis()
         var data: StateData? = null
         var from = "default"
+        var corrupt = false
         for ((file, name) in listOf(stateFile() to "state", backupFile() to "state.bak")) {
-            val d = readFile(file) ?: continue
+            val d = readFile(file)
+            if (d == null) {
+                if (file.isFile) corrupt = true
+                continue
+            }
             data = d
             from = name
             break
+        }
+        if (corrupt) {
+            if (data == null) {
+                // Nothing readable left: keep the broken files for inspection instead of overwriting them with defaults.
+                runCatching { stateFile().renameTo(File(dir, "state.corrupt")) }
+                runCatching { backupFile().renameTo(File(dir, "state.bak.corrupt")) }
+                HealthLog.event("state and state.bak are unreadable: starting from defaults (broken files kept as *.corrupt)")
+            } else {
+                HealthLog.event("state file unreadable, recovered from $from")
+            }
         }
         val base = data ?: StateData()
         val apps = LinkedHashMap(base.apps)

@@ -105,7 +105,8 @@ internal class IconOverlays {
         }.onFailure { HealthLog.event("overlay API not available on this Android version", it) }.getOrNull()
     }
 
-    private fun overlayName(pkg: String, scopedUserId: Int? = null) =
+    /** The name of the overlay registered for [pkg] (per-profile when [scopedUserId] is set). */
+    internal fun overlayName(pkg: String, scopedUserId: Int? = null) =
         if (scopedUserId != null) "hfw_u${scopedUserId}_" + pkg.replace('.', '_')
         else "hfw_" + pkg.replace('.', '_')
 
@@ -446,7 +447,7 @@ internal class IconOverlays {
     }
 
     /** [checked] is false when the overlay list could not be read on this Android version (then [found] says nothing). */
-    class Sweep(val found: Int, val removed: Int, val checked: Boolean)
+    class Sweep(val found: Int, val removed: Int, val checked: Boolean, val foundNames: Set<String> = emptySet())
 
     /**
      * Removal safety net: unregisters every overlay named `hfw_*` that is still registered for one of [targets], including
@@ -482,7 +483,7 @@ internal class IconOverlays {
                 }.isSuccess
                 if (ok) removed++
             }
-            return Sweep(found.size, removed, true)
+            return Sweep(found.size, removed, true, found.keys.toSet())
         } catch (t: Throwable) {
             HealthLog.event("overlay sweep unavailable: ${root(t)}")
             return Sweep(0, 0, false)
