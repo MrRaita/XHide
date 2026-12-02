@@ -32,6 +32,8 @@ object Reducer {
         var hideShareTargets = base.hideShareTargets
         var hideWidgets = base.hideWidgets
         var hideNotifications = base.hideNotifications
+        var hideLauncher = base.hideLauncher
+        var hideSuggestions = base.hideSuggestions
         val refresh = LinkedHashSet<String>()
         var force = false
 
@@ -91,6 +93,8 @@ object Reducer {
                 op.hideShareTargets?.let { hideShareTargets = it }
                 op.hideWidgets?.let { hideWidgets = it }
                 op.hideNotifications?.let { hideNotifications = it }
+                op.hideLauncher?.let { hideLauncher = it }
+                op.hideSuggestions?.let { hideSuggestions = it }
             }
             is Op.Forget -> {
                 for (m in hide.values) m.remove(op.pkg)
@@ -125,6 +129,8 @@ object Reducer {
                 hideShareTargets = op.data.hideShareTargets
                 hideWidgets = op.data.hideWidgets
                 hideNotifications = op.data.hideNotifications
+                hideLauncher = op.data.hideLauncher
+                hideSuggestions = op.data.hideSuggestions
                 val next = LinkedHashMap<String, AppRule>()
                 for ((pkg, want) in op.data.apps) {
                     if (!want.isActive || Pkg.isProtectedForLook(pkg)) continue
@@ -192,6 +198,8 @@ object Reducer {
             hideShareTargets,
             hideWidgets,
             hideNotifications,
+            hideLauncher,
+            hideSuggestions,
             hide.mapValues { it.value.toMap() },
             hideScopes.mapValues { it.value.toMap() },
             apps,

@@ -21,6 +21,8 @@ sealed class Op {
         val hideShareTargets: Boolean? = null,
         val hideWidgets: Boolean? = null,
         val hideNotifications: Boolean? = null,
+        val hideLauncher: Boolean? = null,
+        val hideSuggestions: Boolean? = null,
     ) : Op()
     data class Forget(val pkg: String) : Op()
     /** Ask the hook to re-apply and re-announce [pkgs] ([force] also rebuilds their overlays). */
@@ -56,6 +58,8 @@ object OpCodec {
                 op.hideShareTargets?.let { put("st", it) }
                 op.hideWidgets?.let { put("w", it) }
                 op.hideNotifications?.let { put("nt", it) }
+                op.hideLauncher?.let { put("hl", it) }
+                op.hideSuggestions?.let { put("sg", it) }
             }
             is Op.Forget -> { put("k", "f"); put("p", op.pkg) }
             is Op.Refresh -> { put("k", "r"); put("p", JSONArray(op.pkgs)); put("f", op.force) }
@@ -119,6 +123,8 @@ object OpCodec {
             if (o.has("st")) o.getBoolean("st") else null,
             if (o.has("w")) o.getBoolean("w") else null,
             if (o.has("nt")) o.getBoolean("nt") else null,
+            if (o.has("hl")) o.getBoolean("hl") else null,
+            if (o.has("sg")) o.getBoolean("sg") else null,
         )
         "f" -> o.getString("p").takeIf { Pkg.isValid(it) }?.let { Op.Forget(it) }
         "r" -> {

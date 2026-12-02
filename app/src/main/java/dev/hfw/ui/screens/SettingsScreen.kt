@@ -46,7 +46,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Bolt
@@ -348,7 +350,7 @@ fun SettingsScreen(
 
             // ---- advanced (hide scope) ----
             if (Caps.hide) item(key = "advanced") {
-                Group(R.string.group_advanced, if (vm.advancedMode) 7 else 1) {
+                Group(R.string.group_advanced, if (vm.advancedMode) 9 else 1) {
                     SwitchRow(
                         icon = Icons.Rounded.Tune,
                         title = stringResource(R.string.set_advanced),
@@ -363,6 +365,8 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
+                        SwitchRow(Icons.Rounded.Home, stringResource(R.string.scope_launcher), stringResource(R.string.scope_launcher_sub), vm.hideLauncher, { vm.hideLauncher = it })
+                        SwitchRow(Icons.Rounded.Search, stringResource(R.string.scope_suggestions), stringResource(R.string.scope_suggestions_sub), vm.hideSuggestions, { vm.hideSuggestions = it })
                         SwitchRow(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.scope_chooser), stringResource(R.string.scope_chooser_sub), vm.hideIntentChooser, { vm.hideIntentChooser = it })
                         SwitchRow(Icons.Rounded.Bolt, stringResource(R.string.scope_shortcuts), stringResource(R.string.scope_shortcuts_sub), vm.hideShortcuts, { vm.hideShortcuts = it })
                         SwitchRow(Icons.Rounded.Tune, stringResource(R.string.scope_shortcut_configs), stringResource(R.string.scope_shortcut_configs_sub), vm.hideShortcutConfigs, { vm.hideShortcutConfigs = it })

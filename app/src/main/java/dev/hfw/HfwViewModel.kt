@@ -183,6 +183,12 @@ class HfwViewModel(application: Application) : AndroidViewModel(application) {
     var hideNotifications: Boolean
         get() = store.state.hideNotifications.also { changes }
         set(v) { apply(listOf(Op.Auto(null, null, hideNotifications = v))) }
+    var hideLauncher: Boolean
+        get() = store.state.hideLauncher.also { changes }
+        set(v) { apply(listOf(Op.Auto(null, null, hideLauncher = v))) }
+    var hideSuggestions: Boolean
+        get() = store.state.hideSuggestions.also { changes }
+        set(v) { apply(listOf(Op.Auto(null, null, hideSuggestions = v))) }
 
     /** Reading this inside a getter makes Compose recompose when the store changes. */
     private var changes by mutableStateOf(0L)

@@ -27,6 +27,8 @@ object PendingQueue {
                     op.hideShareTargets ?: prev?.hideShareTargets,
                     op.hideWidgets ?: prev?.hideWidgets,
                     op.hideNotifications ?: prev?.hideNotifications,
+                    op.hideLauncher ?: prev?.hideLauncher,
+                    op.hideSuggestions ?: prev?.hideSuggestions,
                 ))
             }
             is Op.Forget -> {

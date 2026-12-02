@@ -53,6 +53,8 @@ fun neutralState() = StateData(
     hideShareTargets = false,
     hideWidgets = false,
     hideNotifications = false,
+    hideLauncher = false,
+    hideSuggestions = false,
 )
 
 data class StateData(
@@ -65,6 +67,8 @@ data class StateData(
     val hideShareTargets: Boolean = false,
     val hideWidgets: Boolean = true,
     val hideNotifications: Boolean = false,
+    val hideLauncher: Boolean = true,
+    val hideSuggestions: Boolean = true,
     val hide: Map<Int, Map<String, Boolean>> = emptyMap(),
     val hideScopes: Map<Int, Map<String, Int>> = emptyMap(),
     val apps: Map<String, AppRule> = emptyMap(),
@@ -80,7 +84,9 @@ data class StateData(
     }
 
     fun defaultHideMask(): Int {
-        var mask = HideScope.LAUNCHER or HideScope.SUGGESTIONS
+        var mask = 0
+        if (hideLauncher) mask = mask or HideScope.LAUNCHER
+        if (hideSuggestions) mask = mask or HideScope.SUGGESTIONS
         if (hideShortcutConfigs) mask = mask or HideScope.SHORTCUT_CONFIGS
         if (hideShortcuts) mask = mask or HideScope.SHORTCUTS
         if (hideIntentChooser) mask = mask or HideScope.INTENT_CHOOSER
@@ -99,6 +105,8 @@ data class StateData(
         val explicitMask = hideScopes[userId]?.get(pkg)
         if (explicitMask != null) return (explicitMask and scope) != 0
         val globalAllowed = when (scope) {
+            HideScope.LAUNCHER -> hideLauncher
+            HideScope.SUGGESTIONS -> hideSuggestions
             HideScope.INTENT_CHOOSER -> hideIntentChooser
             HideScope.SHORTCUTS -> hideShortcuts
             HideScope.SHORTCUT_CONFIGS -> hideShortcutConfigs
