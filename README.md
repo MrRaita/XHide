@@ -11,6 +11,15 @@
 
 ---
 
+## Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/home.png" alt="Home" width="205" />
+  <img src="docs/screenshots/apps.png" alt="Apps" width="205" />
+  <img src="docs/screenshots/detail.png" alt="App Detail" width="205" />
+  <img src="docs/screenshots/settings.png" alt="Settings" width="205" />
+</div>
+
 ## Features
 
 HFW hooks `system_server` rather than modifying target APKs, so app data, signatures, and updates stay intact.
