@@ -10,10 +10,11 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Recognises the system's settings search as a caller, so that the "App info" rows it builds from the installed-app
- * list (and the Settings app's own app lists) can follow the Suggestions scope.
+ * list can follow the Suggestions scope.
  *
  * Recognition is by package of the calling uid, never by class names inside the caller (no hook in that process).
- * Built-in: the Settings app, the AOSP and Google Settings Intelligence packages and Nothing's universal search.
+ * Built-in: the AOSP and Google Settings Intelligence packages and Nothing's universal search. The Settings app
+ * itself is not listed: it runs as the system uid, which is never filtered, so its own app lists stay complete.
  * Other ROMs: one package name per line in [EXTRA_FILE] (`#` starts a comment); it is re-read at most every 10 s,
  * so no reboot is needed. System apps that ask for an app list but are not matched show up once in the HFW log
  * (see [note]).
@@ -29,7 +30,6 @@ internal object SearchCallers {
     const val EXTRA_FILE = Identity.STATE_DIR + "/search_callers.txt"
 
     private val BUILTIN = setOf(
-        "com.android.settings",
         "com.android.settings.intelligence",
         "com.google.android.settings.intelligence",
         "com.nothing.universal.search"
